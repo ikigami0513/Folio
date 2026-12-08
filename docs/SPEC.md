@@ -1,0 +1,298 @@
+# Cahier des Charges V1 — Grand Livre, Budget Foyer & Coffre Documentaire (Django + Django Unfold)
+
+## 1. Contexte et Objectifs
+
+Créer une application web **auto-hébergée** (serveur personnel Linux / Docker derrière Tailscale) pour suivre les comptes bancaires, l'épargne, les charges mensuelles et les justificatifs financiers d'un foyer de 2 personnes.
+
+### Principes directeurs de la V1
+1. **Grand livre immuable (*append-only*)** : toute évolution de solde passe exclusivement par la table `Transaction` (jamais de `UPDATE` ni de `DELETE`, corrections par contre-passation).
+2. **Soldes 100 % calculés** : aucun solde n'est stocké en dur sur les comptes. Le solde initial d'un compte avant déploiement est une transaction `OPENING_BALANCE`.
+3. **Virements internes natifs** : gestion propre des mouvements entre comptes courants, compte joint et épargne/investissement (livrets d'épargne, compte-titres) sans fausser les dépenses ni les revenus.
+4. **Alerte d'approvisionnement en temps réel** : comparaison directe entre le **solde actuel** de chaque compte et ses **charges fixes restant à payer** sur la période en cours, avec alerte visuelle si le solde est insuffisant.
+5. **Dossier de preuve bancaire (`Document`)** : stockage local des justificatifs liés à une transaction (quittances de loyer, factures, tickets) ou libres (fiches de paie, avis d'imposition, relevés bancaires, bail), avec export `.zip` en un clic.
+6. **Interface unique Django Unfold** : pas de frontend custom ni de vue mobile dédiée en V1.
+7. **Aucune donnée personnelle en seed** : toutes les vraies données seront saisies manuellement après déploiement. Des données fictives ne servent que dans les tests automatisés.
+8. **Délai cible** : V1 complète, testée et dockerisée en **1 à 2 soirées**.
+
+---
+
+## 2. Stack Technique et Conventions
+
+* **Python 3.15** (version de la machine de développement, reprise dans l'image Docker), gestion des dépendances via **Poetry** (`virtualenvs.in-project = true`).
+* **Django 6.x** + **Django Unfold** (thème admin, KPI, filtres, actions en masse).
+* **Modèle utilisateur personnalisé** : app `accounts`, `User(AbstractUser)` vide, `AUTH_USER_MODEL = "accounts.User"` déclaré avant la première migration.
+* **Base de données** : **SQLite** configuré en mode **WAL** (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;`), avec un script de sauvegarde à chaud via l'API backup SQLite (`sqlite3 ... ".backup ..."`) couplé à l'archivage du dossier `media/`.
+* **Déploiement** : `Dockerfile` + `docker-compose.yml` (Gunicorn + WhiteNoise, volumes persistants pour SQLite et `media/`).
+* **Conventions** :
+  * **Code, noms de modèles/champs, docstrings, commentaires et tests strictement en anglais.**
+  * **Interface utilisateur (`verbose_name`, libellés, menus, messages) en français.**
+  * **Précision financière obligatoire** : `DecimalField(max_digits=10, decimal_places=2)` et `decimal.Decimal` (`ROUND_HALF_UP`). **Aucun `FloatField` ni `float`.**
+  * **Séparation métier** : toute la logique de création de transactions, contre-passations, virements, calculs de soldes, prorata, alertes et exports vit dans `budget/services/`.
+
+---
+
+## 3. Modèle de Données (App `budget` — 7 tables)
+
+*(Le modèle utilisateur `accounts.User` vit dans une app séparée, hors de ces 7 tables : voir section 2.)*
+
+### 3.1 `HouseholdMember`
+Profil léger rattaché obligatoirement à un utilisateur Django (pas de champ `name` : l'affichage utilise `user.first_name` ou `user.username`).
+* `user` (`OneToOneField(settings.AUTH_USER_MODEL)`, on_delete=`CASCADE`)
+* `is_active` (`BooleanField`, default=`True`)
+* `__str__()` : retourne `self.user.first_name or self.user.username`.
+
+### 3.2 `ExpenseCategory` & `IncomeType`
+* **`ExpenseCategory`** : `name` (`CharField`, unique), `is_active` (`BooleanField`, default=`True`).
+* **`IncomeType`** : `name` (`CharField`, unique), `is_active` (`BooleanField`, default=`True`).
+
+### 3.3 `BankAccount`
+Aucun solde stocké en base.
+* `bank_name` (`CharField` — ex. `"Banque A"`, `"Banque B"`, `"Banque en ligne"`, `"Courtier"`)
+* `name` (`CharField` — ex. `"Compte Joint"`, `"Compte Courant"`, `"Livret d'épargne"`)
+* `account_type` (`CharField`, choices : `CHECKING`, `JOINT`, `SAVINGS`, `INVESTMENT`)
+* `owners` (`ManyToManyField(HouseholdMember)`)
+* `is_active` (`BooleanField`, default=`True`)
+* `__str__()` : `f"{self.bank_name} - {self.name}"`.
+
+### 3.4 `RecurringExpense`
+Catalogue des charges fixes mensuelles (loyer, assurances, abonnements, échéanciers).
+* `label` (`CharField`)
+* `amount` (`DecimalField(max_digits=10, decimal_places=2)` — valeur **positive** représentant le montant mensuel habituel, ex. `600.00`)
+* `category` (`ForeignKey(ExpenseCategory)`, on_delete=`PROTECT`)
+* `day_of_month` (`PositiveSmallIntegerField`, 1..31)
+* `members` (`ManyToManyField(HouseholdMember)` — payeur unique ou multiple pour répartition au prorata)
+* `account` (`ForeignKey(BankAccount)`, on_delete=`PROTECT`)
+* `start_date` (`DateField`, null=`True`, blank=`True`)
+* `end_date` (`DateField`, null=`True`, blank=`True` — ex. fin d'un remboursement)
+* `is_active` (`BooleanField`, default=`True`)
+* `notes` (`TextField`, blank=`True`)
+
+### 3.5 `Transaction` (Grand Livre Immuable)
+Journal unique de tous les mouvements réels sur les comptes.
+* `date` (`DateField` — date bancaire réelle de l'opération)
+* `period` (`CharField(max_length=7)` — format `YYYY-MM`, indexé ; pré-rempli automatiquement depuis `date` si omis, mais modifiable à la création pour imputer par exemple un salaire reçu le 30/12 sur la période `2027-01`)
+* `label` (`CharField`)
+* `amount` (`DecimalField(max_digits=10, decimal_places=2)` — **montant signé** : positif = crédit sur le compte, négatif = débit sur le compte)
+* `transaction_type` (`CharField`, choices) :
+  * `OPENING_BALANCE` : solde initial du compte avant utilisation de l'app (`amount` positif, nul ou négatif)
+  * `INCOME` : entrée d'argent (`amount > 0`)
+  * `EXPENSE_FIXED` : charge fixe payée (`amount < 0`)
+  * `EXPENSE_VARIABLE` : dépense courante (`amount < 0`)
+  * `INTERNAL_TRANSFER` : jambe d'un virement interne (`amount != 0`, créé par paire `-X` / `+X`)
+  * `REVERSAL` : contre-passation annulant une transaction erronée (`amount == -reversed_transaction.amount`)
+* `account` (`ForeignKey(BankAccount)`, on_delete=`PROTECT`, related_name=`"transactions"`)
+* `category` (`ForeignKey(ExpenseCategory)`, null=`True`, blank=`True`, on_delete=`PROTECT`)
+* `income_type` (`ForeignKey(IncomeType)`, null=`True`, blank=`True`, on_delete=`PROTECT`)
+* `members` (`ManyToManyField(HouseholdMember)`, blank=`True`)
+* `recurring_expense` (`ForeignKey(RecurringExpense)`, null=`True`, blank=`True`, on_delete=`SET_NULL`)
+* `transfer_group_id` (`UUIDField`, null=`True`, blank=`True`, db_index=`True` — identique sur les deux jambes d'un virement interne)
+* `reversed_transaction` (`OneToOneField("self")`, null=`True`, blank=`True`, on_delete=`PROTECT`, related_name=`"reversal"`)
+* `notes` (`TextField`, blank=`True`)
+* `created_at` (`DateTimeField`, auto_now_add=`True`)
+
+#### Contraintes strictes sur `Transaction`
+1. **Immutabilité totale** :
+   * Interdire toute modification (`save()` lève `ValidationError` si `self.pk` existe déjà en base) et toute suppression (`delete()` lève `ValidationError`).
+   * Surcharger un `TransactionQuerySet` custom pour bloquer également `.update()` et `.delete()` en masse.
+   * Dans Django Admin : `has_change_permission()` et `has_delete_permission()` retournent `False`.
+2. **Correction par contre-passation (`reverse_transaction`)** :
+   * Une transaction déjà annulée (`hasattr(tx, "reversal")`) ou de type `REVERSAL` ne peut pas être annulée une seconde fois.
+   * Si la transaction fait partie d'un `INTERNAL_TRANSFER` (`transfer_group_id` non nul), la contre-passation annule **les deux jambes** dans un bloc `transaction.atomic()`.
+3. **Validation des signes** :
+   * `INCOME` : `amount > 0`.
+   * `EXPENSE_FIXED` & `EXPENSE_VARIABLE` : `amount < 0`.
+   * `OPENING_BALANCE` : n'importe quelle valeur `Decimal` (`< 0`, `== 0`, `> 0`) ; au maximum un `OPENING_BALANCE` non annulé par compte.
+   * `INTERNAL_TRANSFER` : `amount != 0` ; créé exclusivement via `create_internal_transfer(source_account, destination_account, amount, date, label, ...)` qui insère `-abs(amount)` sur `source_account` et `+abs(amount)` sur `destination_account` avec le même `transfer_group_id`.
+   * `REVERSAL` : `reversed_transaction` obligatoire, même `account`, même `period`, `amount == -reversed_transaction.amount`.
+4. **Unicité du pointage des charges fixes** :
+   * Impossible de pointer deux fois la même `RecurringExpense` sur la même `period` tant que la transaction existante n'a pas été annulée par un `REVERSAL`.
+
+### 3.6 `Document` (Justificatifs & Dossier Bancaire)
+Modèle séparé et modifiable sur ses métadonnées afin de pouvoir rattacher une pièce justificative a posteriori ou archiver des documents libres sans jamais altérer `Transaction`.
+* `title` (`CharField(max_length=200)` — ex. `"Quittance loyer décembre 2026"`, `"Avis d'imposition 2026"`)
+* `document_type` (`CharField(max_length=20)`, choices) :
+  * `RENT_RECEIPT` : Quittance de loyer
+  * `INVOICE` : Facture
+  * `RECEIPT` : Ticket de caisse
+  * `PAYSLIP` : Bulletin de salaire
+  * `TAX_NOTICE` : Avis d'imposition
+  * `BANK_STATEMENT` : Relevé / Attestation bancaire
+  * `CONTRACT` : Contrat / Bail
+  * `OTHER` : Autre justificatif
+* `file` (`FileField(upload_to=document_upload_path)`, validé via `FileExtensionValidator(allowed_extensions=["pdf", "jpg", "jpeg", "png", "webp"])`)
+* `transaction` (`ForeignKey(Transaction)`, null=`True`, blank=`True`, on_delete=`PROTECT`, related_name=`"documents"` — **optionnel** pour autoriser les documents libres)
+* `account` (`ForeignKey(BankAccount)`, null=`True`, blank=`True`, on_delete=`PROTECT` — utile notamment pour classer un relevé bancaire mensuel global)
+* `member` (`ForeignKey(HouseholdMember)`, null=`True`, blank=`True`, on_delete=`PROTECT` — utile pour classer une fiche de paie, un contrat ou un avis d'imposition)
+* `period` (`CharField(max_length=7)`, blank=`True`, db_index=`True` — format `YYYY-MM` ; si `transaction` est renseignée et `period` vide, copié automatiquement depuis `transaction.period`)
+* `is_bank_dossier` (`BooleanField`, default=`False` — marque les pièces à inclure dans un dossier de preuve bancaire / prêt immobilier ; pré-coché automatiquement à la création si `document_type` fait partie de `{RENT_RECEIPT, PAYSLIP, TAX_NOTICE, BANK_STATEMENT, CONTRACT}`)
+* `notes` (`TextField`, blank=`True`)
+* `uploaded_at` (`DateTimeField`, auto_now_add=`True`)
+
+#### Stockage des fichiers (`document_upload_path`)
+* Si rattaché à une transaction : `documents/<YYYY>/<MM>/tx_<transaction_id>_<uuid8><ext>`.
+* Si document libre avec `period` : `documents/<YYYY>/<MM>/free_<uuid8><ext>`.
+* Si document libre sans `period` (ex. bail, contrat) : `documents/general/free_<uuid8><ext>`.
+
+---
+
+## 4. Règles Métier et Services (`budget/services/`)
+
+### 4.1 Calcul des Soldes (`balances.py`)
+* **Solde actuel d'un compte** :
+  $$\text{current\_balance}(a) = \sum_{t \in \text{Transaction}(account=a)} t.\text{amount}$$
+  *(Inclut automatiquement `OPENING_BALANCE`, `INCOME`, `EXPENSE_*`, `INTERNAL_TRANSFER` et `REVERSAL`.)*
+* **Solde progressif par ligne (affichage historique)** :
+  Calculé à la volée via `Window(expression=Sum("amount"), partition_by=[F("account")], order_by=[F("date").asc(), F("id").asc()])`.
+
+### 4.2 Charges Fixes du Mois & Pointage (`recurring.py`)
+Pour une `period` (`YYYY-MM`, par défaut le mois calendaire courant) :
+* Une `RecurringExpense` est **active sur la période** si `is_active=True` et que la période est dans `[start_date, end_date]` (si renseignés).
+* Elle est considérée **payée sur la période** s'il existe une `Transaction` avec `transaction_type=EXPENSE_FIXED`, `recurring_expense=re`, `period=period` et `reversal__isnull=True`.
+* **Action « Marquer comme payé » (`pay_recurring_expense`)** : crée la `Transaction(EXPENSE_FIXED)` avec `amount = -abs(override_amount or re.amount)`, `date = date_du_jour` (ou date choisie), `period = period`, `account = re.account`, `category = re.category`, `members = re.members`, `recurring_expense = re`.
+
+### 4.3 Revenus et Prorata (`prorata.py`)
+Les calculs analytiques excluent les transactions annulées (`reversal__isnull=True`) ainsi que les types `OPENING_BALANCE`, `INTERNAL_TRANSFER` et `REVERSAL`.
+* Pour une `period` donnée :
+  * `total_income` = somme des `amount` des `INCOME` actifs sur `period`.
+  * **Si `total_income > 0`** (même si une seule personne a perçu un revenu) :
+    * Pour chaque `HouseholdMember` actif $m$ :
+      $$\text{income}_m = \sum_{t \in \text{INCOME},\; m \in t.\text{members}} \frac{t.\text{amount}}{|t.\text{members}|}$$
+    * $\text{prorata}_m = \frac{\text{income}_m}{\text{total\_income}}$ (ex. `100 %` / `0 %` si un seul membre a des revenus).
+  * **Si `total_income == 0`** (aucun revenu encore saisi sur la période) :
+    * Repli automatique sur le prorata de la **dernière `period` antérieure** ayant `total_income > 0` (avec indication visuelle sur le dashboard : ex. *« Prorata basé sur 2026-11 »*).
+    * Si aucune période antérieure n'a de revenu dans toute la base : partage égalitaire $1 / N_{\text{membres}}$.
+
+### 4.4 Répartition des Dépenses & Reste à Vivre (`analytics.py`)
+Pour une `period` donnée :
+* **Dépenses fixes (payées + restant à payer sur la période)** :
+  * 1 seul membre → 100 % pour ce membre.
+  * Plusieurs membres → réparti au **prorata** de la période.
+* **Dépenses variables (`EXPENSE_VARIABLE`)** :
+  * 1 seul membre → 100 % pour ce membre.
+  * Plusieurs membres → **partage égal (50/50)**.
+* **Reste à vivre par membre** : `income_m - fixed_share_m - variable_share_m`.
+
+### 4.5 Alerte d'Approvisionnement par Compte (`balances.py`)
+Pour chaque `BankAccount` actif et une `period` donnée :
+* `current_balance` : solde réel actuel calculé via `SUM(amount)`.
+* `fixed_total` : somme des charges fixes prévues sur ce compte pour `period` (payées + non payées).
+* `fixed_paid` : somme (en valeur absolue) des `EXPENSE_FIXED` déjà payées sur ce compte pour `period`.
+* `fixed_remaining` : somme des `RecurringExpense` non encore payées sur ce compte pour `period`.
+* `projected_balance` : `current_balance - fixed_remaining`.
+* `shortfall` (**À approvisionner**) : `max(Decimal("0.00"), fixed_remaining - current_balance)`.
+* `has_warning` : `True` si `current_balance < fixed_remaining` (`shortfall > 0`).
+* `member_fixed_share` : part des charges fixes de ce compte revenant à chaque membre (utile pour savoir combien chacun doit virer sur le Compte Joint).
+
+### 4.6 Export du Dossier de Preuve (`documents.py`)
+* Fonction `build_documents_zip(documents_queryset) -> BytesIO` : génère une archive `.zip` en mémoire classant proprement les fichiers par sous-dossiers (`<period_ou_general>/<document_type>/<nom_nettoye><ext>`), avec gestion des collisions de noms.
+
+---
+
+## 5. Interface Django Unfold (`/admin/`)
+
+### 5.1 Dashboard Principal (`UNFOLD["DASHBOARD_CALLBACK"]`)
+Sélecteur de période (`?period=YYYY-MM`, par défaut le mois en cours) avec 5 blocs lisibles :
+1. **Bandeau d'alertes (si `has_warning` sur au moins un compte)** : alerte rouge/orange listant clairement chaque compte insuffisamment approvisionné (ex. *« Banque A - Compte Joint : solde actuel 120,00 €, reste à prélever 784,81 € → 664,81 € à approvisionner »*).
+2. **Cartes KPI du mois** :
+   * Revenus de la période
+   * Dépenses fixes de la période *(Déjà payé / Reste à payer)*
+   * Dépenses variables de la période
+   * Total des liquidités (somme des soldes courants + épargne séparée)
+3. **Tableau « État des comptes & Approvisionnement »** :
+   * Colonnes : Compte, Type, **Solde actuel**, Reste fixe à prélever, **Solde prévisionnel**, **Statut / À approvisionner** (badge OK vert ou Warning rouge), Part fixe par membre.
+4. **Tableau « Charges fixes de la période » (pointage rapide)** :
+   * Liste toutes les `RecurringExpense` actives du mois avec leur statut (`Payé` / `À payer`) et un bouton **« Marquer comme payé »** (POST protégé CSRF qui crée directement la `Transaction(EXPENSE_FIXED)`).
+5. **Tableau « Répartition du foyer »** :
+   * Par membre : Revenus, Prorata % *(avec source si repli sur mois précédent)*, Part fixe, Part variable, Reste à vivre.
+
+### 5.2 Vues d'Administration Unfold
+* **`TransactionAdmin`** (lecture + ajout uniquement, jamais de modification/suppression) :
+  * Affichage de la colonne calculée **Solde après opération** (window function) et d'une colonne **Justificatifs** affichant les liens vers les `Document` liés + un lien direct **« + Document »** (`/admin/budget/document/add/?transaction=<id>`).
+  * Filtres : `period`, `account`, `transaction_type`, `category`, présence d'annulation, présence de justificatif (`documents__isnull`).
+  * Action en masse / bouton ligne : **« Annuler par contre-passation »** (crée le `REVERSAL`).
+  * Formulaire d'ajout ergonomique : saisie du montant en positif autorisée avec conversion automatique du signe selon le type choisi.
+  * **Formulaire dédié « Nouveau virement interne »** accessible depuis le menu Unfold (Compte source, Compte destination, Montant, Date, Libellé, Notes) qui appelle `create_internal_transfer()`.
+* **`DocumentAdmin`** :
+  * CRUD complet permettant d'ajouter un document libre ou rattaché à une transaction (`autocomplete_fields = ["transaction"]`).
+  * Filtres : `document_type`, `period`, `is_bank_dossier`, `member`, `account`, rattaché ou libre (`transaction__isnull`).
+  * Action en masse : **« Télécharger le dossier ZIP »** (appelle `build_documents_zip()`).
+* **`RecurringExpenseAdmin`** :
+  * CRUD complet + action en masse **« Pointer comme payé pour le mois en cours »**.
+* **`BankAccountAdmin`** :
+  * Affiche en liste le **solde actuel** calculé et le statut d'approvisionnement.
+  * Option pratique à la création d'un compte : champ optionnel `initial_balance` / `initial_balance_date` dans le formulaire admin qui génère automatiquement la transaction `OPENING_BALANCE` correspondante.
+* **`HouseholdMemberAdmin`**, **`ExpenseCategoryAdmin`**, **`IncomeTypeAdmin`**.
+
+---
+
+## 6. Tests Automatisés (Données Fictives Uniquement)
+
+Couvrir dans `budget/tests/` :
+1. **Immutabilité** : vérifier que `save()` (update), `delete()`, `QuerySet.update()` et `QuerySet.delete()` échouent systématiquement sur `Transaction`.
+2. **Soldes & `OPENING_BALANCE`** : compte démarrant à `0.00`, positif et négatif ; calcul du solde courant et de la window function de solde progressif même avec une opération antidatée.
+3. **Virements internes** : vérification de la création atomique des deux jambes `-X` / `+X`, impact exact sur les deux comptes, impact nul sur les revenus/dépenses du mois, et contre-passation simultanée des deux jambes.
+4. **Charges fixes & alertes d'approvisionnement** : pointage d'une charge fixe, rejet d'un double pointage, réactivation après contre-passation, calcul exact de `shortfall` et déclenchement de `has_warning` lorsque `current_balance < fixed_remaining`.
+5. **Prorata** : cas 2 revenus + revenu partagé, cas 1 seul membre avec revenu (`100 % / 0 %`), et cas `0 €` de revenu sur le mois courant avec repli sur le dernier mois connu.
+6. **Documents & Dossier bancaire** : création d'un `Document` lié à une `Transaction` (héritage automatique de `period`), création d'un `Document` libre (`transaction=None`), validation des extensions autorisées, et génération valide de l'archive `.zip`.
+
+---
+
+## 7. Hors-Périmètre V1 (Réservé à V2+)
+
+* Vue mobile PWA dédiée.
+* Import bancaire CSV/OFX ou Open Banking.
+* Suivi de valorisation d'actifs / d'un compte-titres (géré comme compte d'investissement alimenté par virements en V1).
+* Graphiques analytiques multi-mois et notifications push (Gotify).
+* OCR automatique sur les tickets/factures.
+
+---
+
+## 8. Découpage Cible (1 à 2 Soirées)
+
+### Soirée 1 — Socle, Grand Livre Immuable, Documents, Services & Tests
+1. Setup Poetry + Django 6 + modèle utilisateur personnalisé + Django Unfold + SQLite WAL + config `.env` (`MEDIA_ROOT`, `MEDIA_URL`).
+2. Modèles dans `budget/models.py` (incluant `Transaction` immuable et `Document` avec `transaction` optionnel) + migrations.
+3. Services dans `budget/services/` (`transactions.py`, `balances.py`, `recurring.py`, `prorata.py`, `analytics.py`, `documents.py`).
+4. Suite complète de tests automatisés validant les 6 axes de la section 6.
+
+### Soirée 2 — Interface Unfold, Virement Interne, Dashboard & Docker
+1. Configuration `admin.py` avec Unfold : `TransactionAdmin` (solde progressif, contre-passation, liens vers documents), `DocumentAdmin` (action export `.zip`), vue admin dédiée aux virements internes, `RecurringExpenseAdmin` (action pointage), `BankAccountAdmin` (création auto de l'`OPENING_BALANCE`).
+2. Dashboard Unfold complet (bandeau d'alertes d'approvisionnement, KPI, tableau comptes, pointage rapide des charges fixes, répartition du foyer).
+3. `Dockerfile`, `docker-compose.yml` (volumes SQLite + `media/`), WhiteNoise et script `scripts/backup_db.sh` (backup SQLite à chaud + archive `media/`).
+
+---
+
+## 9. Points ouverts et journal des décisions
+
+Toute décision qui précise ou modifie ce cahier des charges est consignée ici (date, décision,
+raison), et la section concernée ci-dessus est mise à jour en conséquence. Une section n'est
+jamais supprimée ni condensée sans entrée dans ce journal.
+
+### Points ouverts (à trancher, dans l'ordre où le développement les rencontre)
+
+1. ~~Version de Python / Django~~ : tranché le 2026-12-08 (voir le journal).
+2. ~~Modèle utilisateur personnalisé~~ : tranché le 2026-12-08 (voir le journal).
+3. **`Transaction.recurring_expense` en `SET_NULL`** : la suppression d'une `RecurringExpense`
+   modifierait des lignes du grand livre par un `UPDATE` interne de Django, qui contourne le
+   `TransactionQuerySet`. Proposition : `PROTECT` (on retire une charge avec `is_active=False`
+   ou `end_date`).
+4. **`Transaction.members` (M2M)** : les lignes de la table de liaison peuvent changer après
+   création (`.members.set()`, suppression d'un `HouseholdMember` en `CASCADE` depuis son
+   `User`). Proposition : bloquer `m2m_changed` sur une transaction déjà créée au-delà de
+   l'insertion initiale, et désactiver plutôt que supprimer un membre ou un utilisateur.
+5. **Solde progressif et filtres** : une window function est calculée **après** le `WHERE` ;
+   filtrer la liste par `period` fausserait le « Solde après opération ». Proposition : une
+   sous-requête corrélée (`Subquery` / `OuterRef`) sur tout le compte, insensible aux filtres.
+6. **Docker ou Podman** : la machine de développement n'a que Podman 6.2.1 ; à vérifier sur le
+   serveur. Les fichiers restent compatibles avec les deux (`docker-compose.yml`).
+7. **Script de sauvegarde** : le CLI `sqlite3` est absent de la machine et des images Python
+   *slim* ; l'API `sqlite3.Connection.backup()` de Python fait la même sauvegarde à chaud sans
+   dépendance.
+
+### Journal
+
+| Date | Décision | Raison |
+|---|---|---|
+| 2026-12-08 | Spec importée dans `docs/SPEC.md` ; estimations de durée conservées ici, absentes de `ROADMAP.md` | Point de départ du dépôt |
+| 2026-12-08 | **Django 6.x** sur **Python 3.15** (celui de la machine) au lieu de Django 5.x / Python 3.12+ (section 2 et 8 modifiées) | La mention de Django 5.x était une erreur : Django 5.x ne prend pas officiellement en charge Python 3.15 |
+| 2026-12-08 | **Modèle utilisateur personnalisé vide** `accounts.User(AbstractUser)` créé dès le départ, avant la première migration (sections 2 et 3 modifiées) | Quasi gratuit au départ, très coûteux à introduire sur une base existante |

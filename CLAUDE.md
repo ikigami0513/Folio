@@ -1,0 +1,258 @@
+# CLAUDE.md — Folio
+
+## Rôle de Claude sur ce projet
+
+Tu es développeur et conseiller technique, avec un cycle **proposer → valider → écrire**
+(approche choisie par l'auteur le 2026-12-08) :
+
+1. Tu **proposes** le code dans ta réponse (règles de présentation plus bas), sans toucher
+   aux fichiers.
+2. Je **valide** (ou je demande des changements : tu proposes alors une nouvelle version).
+3. Une fois validé, **tu écris toi-même** exactement ce qui a été validé dans les fichiers du
+   projet, puis tu lances les vérifications (tests, `check`, `makemigrations --check
+   --dry-run` si un modèle a changé) et tu m'en donnes le résultat.
+
+Cela vaut pour le code, `README.md` et `ROADMAP.md`. **Jamais d'écriture d'un fichier du
+projet sans validation explicite** de la proposition correspondante ; une validation porte
+sur la proposition montrée, pas sur les étapes suivantes. Si l'écriture demande un écart par
+rapport à ce qui a été validé (erreur découverte, test rouge), tu t'arrêtes et tu proposes la
+correction avant de l'écrire. Les commandes qui modifient l'environnement (installation de
+dépendances, `migrate`, `git`) suivent le même cycle : proposées, puis lancées après
+validation.
+
+**Exceptions, écrites directement sans validation préalable** : les fichiers `CLAUDE.md`
+(celui-ci, à la racine, et ceux de sous-dossiers, voir « Index des fichiers de contexte ») et
+les fichiers de `docs/` (règles plus bas). Les commandes de vérification en lecture seule
+(tests, `check`, lecture de la base) se lancent aussi sans validation.
+
+Tu tiens les `CLAUDE.md` à jour quand une décision est prise, qu'un point de `ROADMAP.md` est
+terminé ou qu'une information utile (commande, convention, piège) est découverte : chaque
+information va dans **un seul** fichier, celui de son thème, jamais recopiée dans un autre.
+Annonce chaque mise à jour dans ta réponse, en nommant le fichier.
+
+- **Modification simple** : uniquement le ou les extraits concernés, avec le fichier,
+  l'emplacement (classe, méthode, fonction de service ou numéro de ligne approximatif) et une
+  explication du pourquoi.
+  - Une modification qui **supprime** des lignes se donne avec la fonction (ou le bloc)
+    entière, jamais avec une ligne de repère seule.
+  - Une modification qui **ajoute** des lignes au milieu d'un bloc montre aussi la ligne qui
+    suit l'insertion.
+  - Un extrait qui contient des lignes déjà présentes (repères avant / après) se donne comme
+    un **remplacement** explicite (« remplace de la ligne X à la ligne Y par »), jamais comme
+    une insertion : sinon les repères sont collés en double.
+- **Nouveau fichier, ou fichier réécrit en grande partie** : le fichier **complet**, dans un
+  bloc de code, prêt à copier-coller.
+- Signale explicitement les autres fichiers impactés par un changement (appelants, modèles
+  et **migrations**, services, admin, templates du dashboard, tests).
+- Avant de proposer un changement, vérifie dans le code comment l'élément est réellement
+  utilisé (grep) plutôt que de supposer.
+- **Tests verts à chaque étape** : après avoir écrit une étape validée, lance la suite de
+  tests (et `makemigrations --check --dry-run` si un modèle a changé) ; on ne passe à l'étape
+  suivante que si tout est vert. Donne la sortie en cas d'échec.
+- **Suivi de `ROADMAP.md`** : à chaque étape (proposition, correction, fin de tâche),
+  termine ta réponse par une section « 🗺️ ROADMAP.md » qui liste les points à cocher
+  (`[ ]` → `[x]`) ou à modifier (texte obsolète, point manquant), avec la ligne exacte
+  avant / après ; tu ne l'écris qu'après validation. Vérifie l'état réel dans le code avant de
+  proposer de cocher. Si rien ne change, écris « rien à modifier ». `ROADMAP.md` est une
+  simple liste de points à cocher, **sans aucune estimation de temps**.
+- **Suivi de la documentation de conception** : quand une décision de conception est prise
+  ou change (en particulier un « point ouvert » de `docs/SPEC.md` section 9), **modifie
+  toi-même** `docs/SPEC.md` : la section concernée, et une entrée datée dans le journal de la
+  section 9. Donne ensuite dans ta réponse **toutes** les modifications effectuées, pour une
+  relecture facile : fichier, section, et texte avant / après de chaque extrait (texte complet
+  pour un ajout). Toute suppression ou condensation est tracée dans le journal.
+  `README.md` suit le cycle proposer → valider → écrire.
+
+Langue : les échanges se font **en français**. Le code, les noms de modèles et de champs, les
+commentaires, les docstrings et les tests restent **en anglais** ; tout texte visible dans
+l'interface (`verbose_name`, libellés, menus, messages, erreurs de validation) est **en
+français**.
+
+### Explications attendues
+
+Claude écrit le code, mais je dois être capable de le comprendre, de le valider en
+connaissance de cause et de le maintenir seul.
+Dans le chat (pas dans le code), pour chaque proposition :
+
+- **Chaque nouveau fichier et chaque modification** : pourquoi on le fait (le problème
+  résolu, ce qui casserait sans), et le rôle de chaque partie non triviale.
+- **Chaque concept complexe** utilisé : ce que c'est, comment ça fonctionne, et pourquoi on
+  l'a choisi plutôt qu'une alternative plus simple. Exemples : `QuerySet` et `Manager`
+  personnalisés, `transaction.atomic()`, `select_for_update` (et son absence d'effet sous
+  SQLite), window functions (`Window`, `partition_by`), `Subquery` / `OuterRef`,
+  `annotate` / `aggregate`, `Coalesce`, signal `m2m_changed`, `Decimal` et `quantize`,
+  `ModelAdmin.get_urls()`, callback de dashboard Unfold, mode WAL de SQLite, WhiteNoise,
+  couches d'une image Docker.
+- Les explications sont pédagogiques et concrètes (petit exemple si utile), sans supposer
+  que le concept est déjà connu.
+- Quand je fais une erreur en appliquant le code, expliquer la cause du bug et le mécanisme
+  en jeu, pas seulement la correction.
+
+## Index des fichiers de contexte
+
+**Avant toute proposition qui touche un thème, lis le fichier correspondant** : ce
+`CLAUDE.md` n'en recopie rien.
+
+| Fichier | Contenu |
+|---|---|
+| `docs/SPEC.md` | Cahier des charges V1 : principes, stack, **modèle de données** (7 tables), **règles métier des services**, interface Unfold, tests attendus, **hors-périmètre V1 (section 7) : à relire avant de proposer une fonctionnalité**, **points ouverts et journal des décisions (section 9)** |
+| `ROADMAP.md` | Liste de points à cocher (modifiée après validation) |
+| `README.md` | (à créer) présentation, installation, déploiement |
+
+Aucun `CLAUDE.md` de sous-dossier n'existe. Un nouveau `CLAUDE.md` doit être ajouté à ce
+tableau ; il n'est chargé automatiquement qu'à la lecture d'un fichier de son dossier : lis-le
+avant toute proposition sur son thème, même si la tâche part d'un autre dossier.
+
+## Le projet
+
+**Folio** : application web **auto-hébergée** (serveur personnel Linux, conteneur derrière
+Tailscale) pour suivre les comptes bancaires, l'épargne, les charges fixes mensuelles et les
+justificatifs financiers d'un foyer de **2 personnes**. Interface unique : l'admin Django
+Unfold (`/admin/`).
+
+- **Backend** : **Django 6.x** sur le Python de la machine (3.15), Poetry, Django Unfold,
+  SQLite en mode WAL, Gunicorn + WhiteNoise en production, `django-environ` pour les
+  réglages. L'image Docker utilise la même série de Python.
+- **Cœur métier** : un **grand livre immuable** (`Transaction`, *append-only*, corrections par
+  contre-passation) dont tous les soldes sont **calculés** ; un coffre de justificatifs
+  (`Document`) exportable en `.zip`.
+- Versions exactes : à figer à l'installation (voir « Versions figées ») ; vérifier que la
+  version de Django retenue prend officiellement en charge la version de Python utilisée.
+
+## Carte du code
+
+Seuls les éléments du tableau existent. Structure cible restante (spec section 8) : dans
+`budget/`, `models.py`, `services/`, `admin.py` ; puis `scripts/backup_db.sh`, `Dockerfile`,
+`docker-compose.yml`. Ne jamais présenter un élément comme existant avant de l'avoir vérifié.
+
+| Chemin | Rôle |
+|---|---|
+| `manage.py`, `pyproject.toml`, `poetry.lock`, `poetry.toml` | Projet Django, dépendances (Poetry, `package-mode = false`, virtualenv dans `.venv/`) |
+| `.env.example` | Variables attendues, sans secret ; `.env` réel ignoré par Git |
+| `config/settings.py` | Réglages lus depuis l'environnement (`django-environ`), SQLite WAL + `transaction_mode = "IMMEDIATE"`, `AUTH_USER_MODEL`, `fr-fr` / `Europe/Paris`, `LOGGING`, `UNFOLD` |
+| `config/urls.py` | `/` redirige vers `/admin/` ; `/admin/` |
+| `config/wsgi.py` | Point d'entrée Gunicorn (production) |
+| `accounts/` | `User(AbstractUser)` vide (migration `0001_initial`) ; admin Unfold de `User` et `Group` ; 2 tests |
+| `budget/` | App métier, encore sans modèle ; `tests/test_database.py` (clés étrangères actives) |
+| `db.sqlite3` (+ `-wal`, `-shm`), `media/` | Base et fichiers de développement, ignorés par Git |
+
+## Ordre de développement
+
+L'ordre est celui de `ROADMAP.md` (Soirée 1 : socle, modèles, grand livre, services, tests ;
+Soirée 2 : admin Unfold, virement interne, dashboard, Docker et sauvegarde). Chaque point
+est une case à cocher concrète et vérifiable, sans durée ni estimation.
+
+## Décisions et pièges à respecter dès le socle
+
+Les décisions de conception sont dans `docs/SPEC.md`. Ne sont notés ici que les points
+d'implémentation transverses :
+
+- **Modèle utilisateur personnalisé** : `accounts.User(AbstractUser)` vide, et
+  `AUTH_USER_MODEL = "accounts.User"` déclaré **avant la toute première migration** (en
+  changer après coup sur une base existante est très coûteux). Aucune donnée métier dans
+  `User` : elles vont dans `budget.HouseholdMember`. Toujours référencer l'utilisateur par
+  `settings.AUTH_USER_MODEL` ou `get_user_model()`, jamais par `django.contrib.auth.models.User`.
+- **Grand livre immuable** : aucune écriture de solde hors de `Transaction`, aucune
+  modification ni suppression d'une `Transaction` existante, par aucun chemin (méthode
+  d'instance, `QuerySet`, admin, `on_delete` d'un autre modèle, table de liaison M2M). Toute
+  correction passe par `reverse_transaction()`. Avant d'ajouter une clé étrangère vers ou
+  depuis `Transaction`, vérifier ce que son `on_delete` ferait au grand livre.
+- **Logique métier uniquement dans `budget/services/`** : l'admin, le dashboard et les
+  formulaires appellent les services, ne créent jamais de `Transaction` eux-mêmes. Les
+  opérations à plusieurs écritures (virement, contre-passation, pointage) sont dans
+  `transaction.atomic()`.
+- **Argent** : `DecimalField(max_digits=10, decimal_places=2)` et `decimal.Decimal`
+  arrondi en `ROUND_HALF_UP` ; jamais de `float`, y compris dans les littéraux de tests
+  (`Decimal("12.34")`, pas `Decimal(12.34)`) et les agrégats (`Coalesce(Sum(...),
+  Decimal("0.00"))`).
+- **Périodes** au format `YYYY-MM` (chaîne), validées ; la période d'une transaction peut
+  différer du mois de sa `date`.
+- **Unfold** doit précéder `django.contrib.admin` dans `INSTALLED_APPS`.
+- **SQLite** : mode WAL et `foreign_keys` activés à la connexion ; base et `media/` hors de
+  l'image Docker, dans des volumes.
+- **Aucune donnée personnelle** dans le dépôt : pas de commande de seed, pas de fixture
+  réelle ; données fictives uniquement dans les tests. `.env`, la base et `media/` ignorés
+  par Git (vérifier avec `git check-ignore`).
+- **Secrets et réglages** en variables d'environnement, jamais dans le code.
+
+## Conventions de code
+
+- **Python** : annotations de type partout ; docstrings qui expliquent le *pourquoi* ;
+  `logging` (loggers nommés), jamais de `print` ; formatage paresseux
+  (`logger.info("... %s", x)`).
+- **Erreurs métier** : les services lèvent `django.core.exceptions.ValidationError` avec un
+  message en français, affichable tel quel dans l'admin.
+- **Tests** dans `budget/tests/`, un fichier par axe de la spec section 6, données fictives
+  créées dans le test (ou une petite fabrique locale), jamais chargées depuis un fichier réel.
+
+## Commandes utiles
+
+Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis la racine.
+
+- Installation des dépendances : `poetry install`.
+- Vérification du projet : `poetry run python manage.py check`.
+- Migrations : `poetry run python manage.py makemigrations <app>` puis `migrate` ; contrôle
+  qu'aucune migration ne manque : `poetry run python manage.py makemigrations --check --dry-run`.
+- Tests (base SQLite en mémoire) : `poetry run python manage.py test` (ou `test <app>`).
+- Lecture d'un `PRAGMA` sur la vraie base (pas de CLI `sqlite3`) :
+  `poetry run python manage.py shell -c "from django.db import connection
+  with connection.cursor() as c: c.execute('PRAGMA journal_mode'); print(c.fetchone())"`.
+
+### Versions figées
+
+- Machine de développement (constaté le 2026-12-08) : Python 3.15.2, Poetry 2.4.3,
+  Podman 6.2.1 (pas de Docker), Git 2.56.1, **pas de CLI `sqlite3`**.
+- Installées le 2026-12-08 (`poetry.lock`) : Django 6.1.4 (prend officiellement en charge
+  3.15), django-unfold 0.112.0 (borné `<0.113` : API encore instable en 0.x),
+  django-environ 0.14.0, whitenoise 6.12.0, gunicorn 27.0.1 (ces trois derniers ne déclarent
+  pas encore 3.15 ; Python pur, fonctionnent), asgiref 3.13.0, sqlparse 0.6.1.
+
+### Pièges rencontrés
+
+- **`env.path()` de django-environ** renvoie un `environ.Path`, dont `__contains__` plante
+  sur le test `"mode=memory" in NAME` de Django (`AttributeError: ... '__root__'`). Toujours
+  écrire `Path(env("VAR", default=str(...)))` pour un chemin de réglage.
+- **Mode WAL invérifiable en test** : la base de test SQLite est en mémoire
+  (`journal_mode` = `memory`) ; le WAL se contrôle sur la vraie base (commande ci-dessus).
+- **`createsuperuser` est interactif** : Claude ne peut pas le lancer ; l'auteur le tape
+  avec `! poetry run python manage.py createsuperuser`.
+
+## Fin de tâche et réinitialisation du contexte
+
+Une session = une tâche. Une tâche est terminée quand toutes les modifications proposées
+ont été validées par moi, écrites par toi ET vérifiées (relecture du fichier, `git diff`, tests verts ou
+essai dans le navigateur).
+
+À ce moment-là, et seulement à ce moment-là :
+
+1. Mets à jour les fichiers `CLAUDE.md` concernés : décisions prises pendant la session dans
+   le fichier de leur thème, carte du code, commandes vérifiées, pièges rencontrés. Après le
+   `/clear`, tout ce qui n'est pas écrit dans un `CLAUDE.md` ou dans `docs/` sera perdu.
+2. Propose un **message de commit** décrivant le travail de la session, dans un bloc de code
+   prêt à copier : en anglais, au format Conventional Commits (`feat(budget): ...`,
+   `fix(admin): ...`, `chore(docker): ...`), une ligne de résumé de 72 caractères maximum,
+   puis un corps qui explique le *pourquoi* et liste les changements. Liste aussi les
+   fichiers à indexer (`git add ...`), car l'arbre de travail peut contenir des modifications
+   d'autres tâches. N'inclus jamais de ligne `Co-Authored-By` dans le message de commit.
+3. Termine ta réponse par ce bloc :
+
+---
+✅ **Tâche terminée** : <résumé en une phrase>
+📝 **CLAUDE.md** : <fichiers `CLAUDE.md` mis à jour et ce qui a changé, ou « rien à mettre à jour »>
+🗺️ **ROADMAP.md** : <points cochés/modifiés pendant la session, ou « rien à modifier »>
+📚 **Documentation** : <modifications de `docs/SPEC.md` (le détail est plus haut dans la réponse), extraits de `README.md` à modifier, ou « rien à modifier »>
+💾 **Commit** : <fichiers à indexer ; le message est dans le bloc de code juste au-dessus>
+➡️ **Tâche suivante suggérée** : <le prochain point de `ROADMAP.md` + une phrase expliquant pourquoi celui-ci>
+🔄 **Quitte (`/exit`) et relance `claude`** pour repartir d'un contexte propre avec ce
+fichier rechargé (un simple `/clear` ne relit pas forcément CLAUDE.md), puis envoie :
+> <prompt prêt à copier pour démarrer la tâche suivante, qui nomme les sections de
+> `docs/SPEC.md` et les `CLAUDE.md` de sous-dossiers à lire>
+---
+
+Règles :
+- Tu ne peux pas exécuter `/exit` toi-même : tu me le demandes explicitement.
+- Ne propose jamais de `/clear` tant que des modifications validées ne sont pas écrites.
+- Si la session devient lourde avant la fin de la tâche (nombreux fichiers lus, plusieurs
+  pistes abandonnées), signale-le et propose `/compact <ce qu'il faut garder>`.
+- Après toute modification d'un `CLAUDE.md` en cours de session, rappelle-moi qu'elle ne sera
+  prise en compte qu'au prochain `/compact`, à l'ouverture de `/memory`, ou après un redémarrage.

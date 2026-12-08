@@ -1,0 +1,15 @@
+[project]
+name = "folio"
+version = "0.1.0"
+description = "Self-hosted household ledger, budget and document vault."
+requires-python = ">=3.15,<3.16"
+dependencies = [
+    "django (>=6.1.4,<6.2)",
+    "django-unfold (>=0.112.0,<0.113)",
+    "django-environ (>=0.14.0,<0.15)",
+    "whitenoise (>=6.12.0,<7)",
+    "gunicorn (>=27.0.1,<28)",
+]
+
+[tool.poetry]
+package-mode = false

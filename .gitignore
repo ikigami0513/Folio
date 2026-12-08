@@ -1,0 +1,16 @@
+# Python / Poetry
+.venv/
+__pycache__/
+*.py[cod]
+
+# Secrets and real data: never committed
+.env
+*.sqlite3
+*.sqlite3-*
+media/
+backups/
+
+# Generated
+staticfiles/
+.coverage
+htmlcov/
