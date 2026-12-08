@@ -124,8 +124,7 @@ Une seule base, un seul `media/`, interface unique : l'admin Django Unfold (`/ad
 
 ## Carte du code
 
-Seuls les éléments du tableau existent. Structure cible restante : dans `documents/`,
-`services/exports.py` et `admin.py` ; dans `budget/`, `services/` et
+Seuls les éléments du tableau existent. Structure cible restante : dans `budget/`, `services/` et
 `admin.py` ; puis `scripts/backup_db.sh`, `Dockerfile`, `docker-compose.yml`. `inventory/` et
 `projects/` ne sont pas à créer avant la fin de la V1. Ne jamais présenter un élément comme
 existant avant de l'avoir vérifié.
@@ -140,7 +139,9 @@ existant avant de l'avoir vérifié.
 | `common/` | Paquet Python sans modèle, **hors `INSTALLED_APPS`** : `validators.py` (`validate_period`, `PERIOD_FORMAT_MESSAGE`), partagé par toutes les apps |
 | `accounts/` | `User(AbstractUser)` sans champ ajouté, `__str__` = `first_name or username` (migration `0001_initial`) ; admin Unfold de `User` et `Group` ; 4 tests |
 | `documents/models.py` | `ALLOWED_EXTENSIONS` (sans `svg`), `document_upload_path` (nom d'origine abandonné, extension en minuscules, période revalidée), `DocumentTag`, `Document` (`uploaded_by` en `PROTECT`) ; migration `0001_initial` |
-| `documents/tests/` | `base.py` (`TemporaryMediaTestCase` : `MEDIA_ROOT` temporaire, réutilisable par `budget`), `factories.py` (`upload`, `make_document`), `test_models.py` (chemins, extensions, période, étiquettes, `PROTECT`) |
+| `documents/admin.py` | `DocumentTagAdmin` (slug pré-rempli, recherche), `DocumentAdmin` (recherche, filtres, `uploaded_by` posé dans `save_model` à la création et en lecture seule, étiquettes en autocomplétion, action `download_zip` → `FileResponse`, erreur du service en message) ; n'appelle pas `create_document` |
+| `documents/services/` | `documents.py` : `create_document` (arguments nommés, `full_clean()` avant l'écriture du fichier, étiquettes dans `transaction.atomic()`), seul chemin de création d'un document pour les autres apps ; `exports.py` : `build_documents_zip` (archive en mémoire, `slugify` du titre, premier suffixe `_N` libre, période revalidée, fichier manquant → `ValidationError`) |
+| `documents/tests/` | `base.py` (`TemporaryMediaTestCase` : `MEDIA_ROOT` temporaire, réutilisable par `budget`), `factories.py` (`upload` avec `content` optionnel, `make_document`), `test_models.py` (chemins, extensions, période, étiquettes, `PROTECT`), `test_services.py` (`create_document` ; helper `stored_files()` pour vérifier qu'un refus n'écrit rien sur le disque), `test_exports.py` (noms, collisions, contenus, fichier manquant, période non validée), `test_admin.py` (client de test : `uploaded_by`, recherche, filtre, action ZIP lue via `streaming_content`, slug pré-rempli vérifié dans `adminform.prepopulated_fields`) |
 | `budget/models.py` | Modèles de référence : `HouseholdMember` (`user` en `PROTECT`), `ExpenseCategory`, `IncomeType`, `BankAccount` (`AccountType` en `TextChoices`, sans solde), `RecurringExpense` (validateurs + contraintes `CHECK`) ; migration `0001_initial`. Grand livre : `TransactionType` (au niveau du module), `TransactionQuerySet`, `Transaction` (immuable, `full_clean()` à l'insertion, signes en `CHECK`), `TransactionMember` (liaison M2M explicite, écrite une fois) ; messages d'erreur en constantes `*_MESSAGE` ; migration `0002_transaction_ledger` |
 | `budget/tests/` | `factories.py` (`make_member`, `make_account`, `make_transaction`), `test_database.py` (clés étrangères actives), `test_reference_models.py` (`__str__`, validations, contraintes en base), `test_transaction_immutability.py` (axe 1, y compris les membres), `test_transaction_model.py` (période, signes, contre-passation) |
 | `db.sqlite3` (+ `-wal`, `-shm`), `media/` | Base et fichiers de développement, ignorés par Git |

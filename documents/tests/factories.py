@@ -5,9 +5,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from documents.models import Document
 
 
-def upload(filename: str = "quittance.pdf") -> SimpleUploadedFile:
-    """Return a small in-memory upload; only its name matters to the models."""
-    return SimpleUploadedFile(filename, b"contenu fictif")
+def upload(filename: str = "quittance.pdf", content: bytes = b"contenu fictif") -> SimpleUploadedFile:
+    """Return a small in-memory upload; tests that read files back pass their own content."""
+    return SimpleUploadedFile(filename, content)
 
 
 def make_document(**overrides: object) -> Document:

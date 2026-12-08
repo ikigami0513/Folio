@@ -146,9 +146,24 @@ spécifique à un métier**.
   Aucun nettoyage automatique.
 
 ### 5.2 Services (`documents/services/`)
+* **`documents.py`** : `create_document(*, title, file, uploaded_by, period="", notes="",
+  tags=()) -> Document`, seul chemin de création d'un document pour les autres apps (section
+  3.2, ex. le justificatif déposé depuis `TransactionAdmin`). `full_clean()` avant toute
+  écriture (aucun fichier refusé n'atteint le disque), puis enregistrement et étiquettes dans
+  un même `transaction.atomic()` ; lève `ValidationError` avec des messages en français.
 * **`exports.py`** : `build_documents_zip(documents_queryset) -> BytesIO` génère une archive
   `.zip` en mémoire classant les fichiers par `<period_ou_general>/<nom_nettoye><ext>`, avec
-  gestion automatique des collisions de noms (suffixe `_2`, `_3`, etc.).
+  gestion automatique des collisions de noms (suffixe `_2`, `_3`, etc.). Précisions :
+  * nom nettoyé = `slugify(title)` (ASCII, ni `/` ni `..` : aucune entrée ne sort de son
+    dossier à l'extraction), `document` si le titre ne donne rien ;
+  * documents pris du plus ancien au plus récent (`uploaded_at`, puis `pk`) : le plus ancien
+    garde le nom sans suffixe, un même export donne toujours les mêmes noms ;
+  * en cas de collision, premier suffixe libre (`_2`, `_3`, ...), un titre pouvant lui-même
+    finir par `_2` ;
+  * `period` revalidée (`validate_period`) avant de devenir un nom de dossier ;
+  * fichier absent du disque : `ValidationError` en français, jamais d'archive incomplète
+    silencieuse ;
+  * chaque entrée porte la date de dépôt du document (heure locale).
 
 ### 5.3 Interface Unfold (`documents/admin.py`)
 * **`DocumentAdmin`** :
@@ -156,8 +171,17 @@ spécifique à un métier**.
     ensuite à d'autres apps).
   * Recherche : `title`, `notes`, `tags__name`.
   * Filtres : `tags`, `period`, `uploaded_by`.
-  * Renseigne automatiquement `uploaded_by = request.user` à la création.
-  * Action en masse : **« Télécharger l'archive ZIP »** (appelle `build_documents_zip()`).
+  * Renseigne automatiquement `uploaded_by = request.user` à la création seulement
+    (`save_model`) ; `uploaded_by` et `uploaded_at` en lecture seule : modifier le document
+    d'un autre membre ne change pas son déposant.
+  * Étiquettes en `autocomplete_fields` (d'où `search_fields = ["name"]` sur
+    `DocumentTagAdmin`).
+  * Action en masse : **« Télécharger l'archive ZIP »** (appelle `build_documents_zip()`),
+    soumise à la seule permission « voir » ; fichier `documents-AAAA-MM-JJ.zip` ; une
+    `ValidationError` du service (fichier manquant) s'affiche en message d'erreur.
+  * N'appelle pas `create_document` : le `ModelForm` de l'admin lance déjà `full_clean()` et
+    Django enregistre la ligne puis les étiquettes dans sa propre transaction ; le service
+    sert aux autres apps.
 * **`DocumentTagAdmin`** : CRUD simple avec `prepopulated_fields = {"slug": ("name",)}`.
 
 ### 5.4 Tests automatisés (`documents/tests/`)
@@ -483,3 +507,6 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-08 | **Fichiers orphelins acceptés en V1** (section 5.1) | Simplicité ; volume négligeable pour un foyer |
 | 2026-12-08 | Section 10 (points ouverts) condensée en un renvoi au journal | Les quatre points sont tranchés |
 | 2026-12-08 | `document_upload_path` précisé (section 5.1) : nom d'origine abandonné, extension en minuscules, `period` revalidée avant de former le chemin | Le nom d'origine peut contenir des données personnelles ; une période non validée (insertion par `objects.create()`) ne doit jamais devenir un nom de dossier |
+| 2026-12-08 | Service **`create_document`** ajouté à la section 5.2 (`documents/services/documents.py`) | Contrat 3.2 : `budget` ne peut pas écrire `Document` lui-même ; `objects.create()` ne lançant pas les validateurs de champ, la validation complète doit précéder l'écriture du fichier |
+| 2026-12-08 | `build_documents_zip` précisé (section 5.2) : `slugify` du titre avec repli `document`, ordre `uploaded_at` puis `pk`, premier suffixe libre, période revalidée, fichier manquant refusé, date de dépôt sur les entrées | Noms sûrs à l'extraction (pas de *zip slip*), export reproductible, dossier de preuve jamais incomplet sans avertissement |
+| 2026-12-08 | `DocumentAdmin` précisé (section 5.3) : déposant fixé à la création seulement et en lecture seule, étiquettes en autocomplétion, action ZIP avec la permission « voir » et erreur affichée en message, pas d'appel à `create_document` | Le déposant est une trace, pas une donnée éditable ; un export ne modifie rien ; le chemin standard de l'admin valide déjà complètement |

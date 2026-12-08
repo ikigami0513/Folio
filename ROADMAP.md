@@ -51,13 +51,13 @@ section 7.
 - [x] `DocumentTag` (`name` et `slug` uniques) et `Document` (ni type ni clé vers une app métier) ; libellés en français
 - [x] `document_upload_path` : `documents/<YYYY>/<MM>/<uuid8><ext>` avec période, `documents/general/<uuid8><ext>` sans
 - [x] Extensions limitées à la liste de `docs/ARCHITECTURE_MASTER.md` 5.1 (sans `svg`) ; période validée au format `AAAA-MM`
-- [ ] Service `create_document` (validation complète, étiquettes)
-- [ ] Service `build_documents_zip` : `<période ou general>/<nom nettoyé><ext>`, collisions suffixées `_2`, `_3`
-- [ ] `DocumentAdmin` (recherche, filtres, `uploaded_by` automatique, action « Télécharger l'archive ZIP ») et `DocumentTagAdmin` (slug pré-rempli)
+- [x] Service `create_document` (validation complète, étiquettes)
+- [x] Service `build_documents_zip` : `<période ou general>/<nom nettoyé><ext>`, collisions suffixées `_2`, `_3`
+- [x] `DocumentAdmin` (recherche, filtres, `uploaded_by` automatique, action « Télécharger l'archive ZIP ») et `DocumentTagAdmin` (slug pré-rempli)
 - [ ] Champs `documents` sur `HouseholdMember`, `BankAccount` et `Transaction` (table `TransactionDocument` : liens jamais retirés, document rattaché non supprimable)
 - [ ] Service `attach_documents` : rattachement a posteriori, ligne `Transaction` inchangée
 - [ ] Migrations créées et appliquées ; `makemigrations --check --dry-run` ne signale rien
-- [ ] Tests `documents/tests/` (`MEDIA_ROOT` temporaire) : chemins, extension refusée, période invalide, étiquettes, ZIP avec collisions, admin (`uploaded_by`, action ZIP)
+- [x] Tests `documents/tests/` (`MEDIA_ROOT` temporaire) : chemins, extension refusée, période invalide, étiquettes, ZIP avec collisions, admin (`uploaded_by`, action ZIP)
 - [ ] Tests axe 6 : rattachement sans modification de la transaction ; retrait de lien et suppression d'un document rattaché refusés
 
 ### 5. Services : transactions (`budget/services/transactions.py`)
