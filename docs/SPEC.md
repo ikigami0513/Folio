@@ -37,8 +37,8 @@ Créer une application web **auto-hébergée** (serveur personnel Linux / Docker
 
 ### 3.1 `HouseholdMember`
 Profil léger rattaché obligatoirement à un utilisateur Django (pas de champ `name` : l'affichage utilise `user.first_name` ou `user.username`).
-* `user` (`OneToOneField(settings.AUTH_USER_MODEL)`, on_delete=`CASCADE`)
-* `is_active` (`BooleanField`, default=`True`)
+* `user` (`OneToOneField(settings.AUTH_USER_MODEL)`, on_delete=`PROTECT` — un utilisateur lié à un membre ne peut pas être supprimé)
+* `is_active` (`BooleanField`, default=`True` — un membre qui quitte le foyer est désactivé, jamais supprimé)
 * `__str__()` : retourne `self.user.first_name or self.user.username`.
 
 ### 3.2 `ExpenseCategory` & `IncomeType`
@@ -66,6 +66,8 @@ Catalogue des charges fixes mensuelles (loyer, assurances, abonnements, échéan
 * `end_date` (`DateField`, null=`True`, blank=`True` — ex. fin d'un remboursement)
 * `is_active` (`BooleanField`, default=`True`)
 * `notes` (`TextField`, blank=`True`)
+
+Les règles `amount > 0`, `1 ≤ day_of_month ≤ 31` et `start_date ≤ end_date` (si les deux dates sont renseignées) sont vérifiées par des validateurs de champ (erreur affichée dans l'admin) **et** par des contraintes `CHECK` en base (qui protègent aussi `objects.create()`, qui n'appelle pas `full_clean()`).
 
 ### 3.5 `Transaction` (Grand Livre Immuable)
 Journal unique de tous les mouvements réels sur les comptes.
@@ -280,6 +282,10 @@ jamais supprimée ni condensée sans entrée dans ce journal.
    création (`.members.set()`, suppression d'un `HouseholdMember` en `CASCADE` depuis son
    `User`). Proposition : bloquer `m2m_changed` sur une transaction déjà créée au-delà de
    l'insertion initiale, et désactiver plutôt que supprimer un membre ou un utilisateur.
+   *Tranché en partie le 2026-12-08* : `HouseholdMember.user` est en `PROTECT` (voir le
+   journal). Restent à traiter à l'étape 3 : `.members.set()` après création, et la
+   suppression directe d'un `HouseholdMember`, qui efface les lignes de liaison M2M quel
+   que soit `on_delete`.
 5. **Solde progressif et filtres** : une window function est calculée **après** le `WHERE` ;
    filtrer la liste par `period` fausserait le « Solde après opération ». Proposition : une
    sous-requête corrélée (`Subquery` / `OuterRef`) sur tout le compte, insensible aux filtres.
@@ -296,3 +302,5 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 | 2026-12-08 | Spec importée dans `docs/SPEC.md` ; estimations de durée conservées ici, absentes de `ROADMAP.md` | Point de départ du dépôt |
 | 2026-12-08 | **Django 6.x** sur **Python 3.15** (celui de la machine) au lieu de Django 5.x / Python 3.12+ (section 2 et 8 modifiées) | La mention de Django 5.x était une erreur : Django 5.x ne prend pas officiellement en charge Python 3.15 |
 | 2026-12-08 | **Modèle utilisateur personnalisé vide** `accounts.User(AbstractUser)` créé dès le départ, avant la première migration (sections 2 et 3 modifiées) | Quasi gratuit au départ, très coûteux à introduire sur une base existante |
+| 2026-12-08 | **`HouseholdMember.user` en `PROTECT`** au lieu de `CASCADE` (section 3.1 modifiée, point ouvert n° 4 tranché en partie) | Supprimer un utilisateur ne doit jamais supprimer son profil, ni modifier les transactions qui le référencent ; un membre qui part est désactivé (`is_active=False`) |
+| 2026-12-08 | Règles de `RecurringExpense` doublées par des **contraintes `CHECK`** en base (section 3.4 complétée) | `objects.create()` n'appelle pas `full_clean()` : sans contrainte, une charge invalide pourrait entrer en base hors de l'admin |

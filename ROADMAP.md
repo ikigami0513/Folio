@@ -21,12 +21,12 @@ la suite de tests est verte. Hors-périmètre : `docs/SPEC.md` section 7.
 
 ### 2. Modèles de référence
 
-- [ ] `HouseholdMember` (`user` en `OneToOneField`, `is_active`) ; `__str__` renvoie le prénom ou, à défaut, l'identifiant
-- [ ] `ExpenseCategory` et `IncomeType` (`name` unique, `is_active`)
-- [ ] `BankAccount` (`account_type` parmi `CHECKING` / `JOINT` / `SAVINGS` / `INVESTMENT`, `owners`, `is_active`), sans aucun champ de solde ; `__str__` = `"<banque> - <nom>"`
-- [ ] `RecurringExpense` : `amount` strictement positif, `day_of_month` entre 1 et 31, `start_date ≤ end_date` refusé sinon (message en français)
-- [ ] Tous les `verbose_name` et libellés de choix en français
-- [ ] Tests : `__str__` et validations de ces modèles
+- [x] `HouseholdMember` (`user` en `OneToOneField`, `is_active`) ; `__str__` renvoie le prénom ou, à défaut, l'identifiant
+- [x] `ExpenseCategory` et `IncomeType` (`name` unique, `is_active`)
+- [x] `BankAccount` (`account_type` parmi `CHECKING` / `JOINT` / `SAVINGS` / `INVESTMENT`, `owners`, `is_active`), sans aucun champ de solde ; `__str__` = `"<banque> - <nom>"`
+- [x] `RecurringExpense` : `amount` strictement positif, `day_of_month` entre 1 et 31, `start_date ≤ end_date` refusé sinon (message en français)
+- [x] Tous les `verbose_name` et libellés de choix en français
+- [x] Tests : `__str__` et validations de ces modèles
 
 ### 3. Grand livre `Transaction`
 

@@ -122,7 +122,7 @@ Unfold (`/admin/`).
 ## Carte du code
 
 Seuls les éléments du tableau existent. Structure cible restante (spec section 8) : dans
-`budget/`, `models.py`, `services/`, `admin.py` ; puis `scripts/backup_db.sh`, `Dockerfile`,
+`budget/`, `services/`, `admin.py` et les modèles `Transaction` / `Document` ; puis `scripts/backup_db.sh`, `Dockerfile`,
 `docker-compose.yml`. Ne jamais présenter un élément comme existant avant de l'avoir vérifié.
 
 | Chemin | Rôle |
@@ -133,7 +133,8 @@ Seuls les éléments du tableau existent. Structure cible restante (spec section
 | `config/urls.py` | `/` redirige vers `/admin/` ; `/admin/` |
 | `config/wsgi.py` | Point d'entrée Gunicorn (production) |
 | `accounts/` | `User(AbstractUser)` vide (migration `0001_initial`) ; admin Unfold de `User` et `Group` ; 2 tests |
-| `budget/` | App métier, encore sans modèle ; `tests/test_database.py` (clés étrangères actives) |
+| `budget/models.py` | Modèles de référence : `HouseholdMember` (`user` en `PROTECT`), `ExpenseCategory`, `IncomeType`, `BankAccount` (`AccountType` en `TextChoices`, sans solde), `RecurringExpense` (validateurs + contraintes `CHECK`) ; migration `0001_initial` |
+| `budget/tests/` | `test_database.py` (clés étrangères actives), `test_reference_models.py` (`__str__`, validations, contraintes en base) |
 | `db.sqlite3` (+ `-wal`, `-shm`), `media/` | Base et fichiers de développement, ignorés par Git |
 
 ## Ordre de développement
@@ -214,6 +215,9 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
   écrire `Path(env("VAR", default=str(...)))` pour un chemin de réglage.
 - **Mode WAL invérifiable en test** : la base de test SQLite est en mémoire
   (`journal_mode` = `memory`) ; le WAL se contrôle sur la vraie base (commande ci-dessus).
+- **`IntegrityError` / `ProtectedError` attendue dans un `TestCase`** : l'entourer de
+  `transaction.atomic()` (`with self.assertRaises(...), transaction.atomic():`), sinon la
+  transaction du test est cassée et toute requête suivante lève `TransactionManagementError`.
 - **`createsuperuser` est interactif** : Claude ne peut pas le lancer ; l'auteur le tape
   avec `! poetry run python manage.py createsuperuser`.
 
