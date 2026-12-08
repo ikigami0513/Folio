@@ -1,0 +1,480 @@
+# Spécification maître & architecture en monolithe modulaire — projet `folio`
+
+> Document maître de la suite `folio` (importé le 2026-12-08). Il fixe le découpage en
+> applications, leurs dépendances et les spécifications de `documents`, `inventory` et
+> `projects`. **La spécification détaillée de `budget` reste `docs/SPEC.md`** (avec ses
+> décisions déjà prises) : la section 6 ci-dessous n'en recopie rien et ne liste que ce qui
+> change pour `budget`. Les écarts avec le texte importé sont tracés dans le journal
+> (section 11).
+
+## 1. Vision globale & feuille de route
+
+**`folio`** est une suite web **auto-hébergée** (serveur Linux / Docker derrière Tailscale)
+regroupant les outils personnels et domestiques du foyer dans un **monolithe modulaire
+Django**, une seule base **SQLite WAL**, un seul stockage `media/` et une interface unique
+**Django Unfold**.
+
+### Ordre d'implémentation
+1. **Socle V1 (en cours — mode interactif avec revue de diffs)** :
+   * `accounts` : modèle utilisateur unique `User(AbstractUser)` (déjà initialisé).
+   * `documents` : coffre documentaire **100 % agnostique** partagé entre toutes les apps
+     (**prochaine étape immédiate**).
+   * `budget` : grand livre immuable, comptes bancaires, virements internes, charges fixes,
+     prorata foyer et alertes d'approvisionnement (modèles de référence et grand livre déjà
+     en place ; suite dans `ROADMAP.md`).
+2. **Extensions planifiées (après validation de Folio V1 — pipeline autonome `git worktree`
+   via `tasks/queue/`)** :
+   * `inventory` : gestion multi-inventaires par espace (`Atelier`, `Cave`, `Bureau`,
+     `Grenier`), codes de bac manuels (`A-4-2`) et mouvements de stock atomiques.
+   * `projects` : suivi de projets collaboratif multi-domaines (`Dev`, `Travaux`,
+     `Bricolage`, `Électronique`, `Homelab`), connecté nativement à `documents` et
+     `inventory`.
+
+---
+
+## 2. Stack technique, conventions & exploitation
+
+* **Python 3.15** et **Django 6.x** : décision du 2026-12-08, voir `docs/SPEC.md` section 2 et
+  son journal (le texte importé indiquait Python 3.12+ / Django 5.x, voir section 11).
+  Gestion des dépendances via **Poetry** (`virtualenvs.in-project = true`).
+* **Django Unfold** : interface unique desktop et tablette/mobile ; aucun frontend custom en
+  V1.
+* **Base de données** : **SQLite** en mode **WAL** (`PRAGMA journal_mode=WAL;
+  PRAGMA foreign_keys=ON;`).
+* **Déploiement** : `Dockerfile` + `docker-compose.yml` (Gunicorn + WhiteNoise, volumes
+  persistants pour SQLite et `media/`), avec un script `scripts/backup_db.sh` de sauvegarde à
+  chaud de la base couplée à l'archivage de `media/` (outil de sauvegarde : point ouvert n° 7
+  de `docs/SPEC.md`, le CLI `sqlite3` étant absent).
+* **Conventions de langue** :
+  * **Code, noms de modèles/champs, services, docstrings, commentaires et tests strictement
+    en anglais.**
+  * **Interface utilisateur (`verbose_name`, libellés, menus, messages) en français.**
+* **Précision numérique obligatoire** : `DecimalField(max_digits=10, decimal_places=2)` et
+  `decimal.Decimal` (`ROUND_HALF_UP`) pour tout montant monétaire et toute quantité de stock.
+  **Aucun `FloatField` ni `float`.**
+* **Séparation métier** : toute logique de création, validation complexe, calcul, permission
+  ou export vit dans `<app>/services/`.
+* **Aucune donnée personnelle en seed** : toutes les vraies données sont saisies
+  manuellement après déploiement ; des données fictives servent uniquement dans
+  `<app>/tests/`.
+
+---
+
+## 3. Graphe de dépendances & règles d'isolation inter-apps
+
+Pour éviter tout couplage caché et permettre à des agents isolés de travailler sur une app
+sans impacter les autres :
+
+### 3.1 Hiérarchie stricte (graphe acyclique dirigé — zéro cycle autorisé)
+* **Niveau 0 — `accounts`** : ne dépend d'aucune app métier.
+* **Niveau 1 — `documents`** : dépend uniquement de `accounts`
+  (`settings.AUTH_USER_MODEL`). Ne connaît ni `budget`, ni `inventory`, ni `projects`.
+* **Niveau 2 — `budget` & `inventory`** :
+  * `budget` dépend uniquement de `accounts` et `documents`.
+  * `inventory` dépend uniquement de `accounts` (et optionnellement `documents` si besoin de
+    notices).
+  * `budget` et `inventory` ne s'importent jamais mutuellement.
+* **Niveau 3 — `projects`** : dépend de `accounts`, `documents` et `inventory` (pour
+  consulter et prélever du stock depuis `SupplyItem`).
+
+### 3.2 Contrats inter-applications
+1. **Interdiction d'écriture directe sur les modèles d'une autre app** : interdit d'appeler
+   `.save()`, `.update()` ou `.delete()` sur un modèle appartenant à une autre app.
+2. **Services publics obligatoires** : toute action inter-apps passe par une fonction
+   publique dans `<app>/services/` exécutée dans `transaction.atomic()` (ex. `projects`
+   appelle `inventory.services.stock.adjust_stock(...)`).
+3. **Liaison documentaire portée par les consommateurs** : pas de `GenericForeignKey`
+   (`ContentType`) ni de clés étrangères vers les apps métier dans `documents`. Chaque modèle
+   consommateur déclare un `ManyToManyField("documents.Document", blank=True, ...)`.
+4. **Cloisonnement de `MEDIA_ROOT`** : chaque app stocke ses fichiers dans son sous-dossier
+   dédié (`media/documents/...`, `media/inventory/...`).
+
+---
+
+## 4. App `accounts` (socle utilisateur)
+
+* Modèle `accounts.User` héritant de `django.contrib.auth.models.AbstractUser`
+  (`AUTH_USER_MODEL = "accounts.User"`).
+* `__str__()` : retourne `self.first_name or self.username`.
+* Partagé nativement par `documents`, `budget`, `inventory` et `projects`.
+
+---
+
+## 5. App `documents` — coffre documentaire 100 % agnostique *(prochaine étape immédiate)*
+
+L'application `documents` stocke et exporte tout fichier du foyer (quittances, factures,
+tickets, fiches de paie, avis d'imposition, relevés, baux, plans FreeCAD, schémas
+électroniques, photos, notices) **sans aucun type de document codé en dur ni champ
+spécifique à un métier**.
+
+### 5.1 Modèles (2 tables)
+
+#### `DocumentTag`
+Étiquettes libres et configurables permettant de classer et filtrer des lots de fichiers
+(ex. *Dossier banque*, *Quittance*, *Facture*, *Plan*, *Datasheet*) sans coupler
+`documents` à un domaine métier.
+* `name` (`CharField(max_length=80)`, unique)
+* `slug` (`SlugField(max_length=90)`, unique)
+* `__str__()` : retourne `self.name`.
+
+#### `Document`
+* `title` (`CharField(max_length=200)` — ex. *« Quittance loyer décembre 2026 »*, *« Plan
+  établi cave »*)
+* `file` (`FileField(upload_to=document_upload_path)`, validé via
+  `FileExtensionValidator(allowed_extensions=["pdf", "jpg", "jpeg", "png", "webp", "dxf",
+  "stl", "md", "txt"])` — sans `svg`, voir le journal)
+* `period` (`CharField(max_length=7)`, blank=`True`, db_index=`True` — format `YYYY-MM`
+  optionnel ; validé s'il est renseigné par `validate_period` de `common/validators.py`,
+  partagé avec `budget`)
+* `tags` (`ManyToManyField(DocumentTag)`, blank=`True`, related_name=`"documents"`)
+* `notes` (`TextField`, blank=`True`)
+* `uploaded_by` (`ForeignKey(settings.AUTH_USER_MODEL)`, on_delete=`PROTECT`,
+  related_name=`"uploaded_documents"`)
+* `uploaded_at` (`DateTimeField`, auto_now_add=`True`)
+* `class Meta`: `ordering = ["-uploaded_at"]`.
+* **Stockage (`document_upload_path`)** :
+  * Si `period` est renseigné : `documents/<YYYY>/<MM>/<uuid8><ext>`.
+  * Si `period` est vide (document intemporel comme un bail, un contrat ou un plan) :
+    `documents/general/<uuid8><ext>`.
+  * Le chemin est fixé au dépôt : modifier `period` ensuite ne déplace pas le fichier.
+* **Fichiers orphelins acceptés en V1** : supprimer un `Document`, ou remplacer son fichier,
+  laisse l'ancien fichier sur le disque (Django ne supprime jamais un fichier de lui-même).
+  Aucun nettoyage automatique.
+
+### 5.2 Services (`documents/services/`)
+* **`exports.py`** : `build_documents_zip(documents_queryset) -> BytesIO` génère une archive
+  `.zip` en mémoire classant les fichiers par `<period_ou_general>/<nom_nettoye><ext>`, avec
+  gestion automatique des collisions de noms (suffixe `_2`, `_3`, etc.).
+
+### 5.3 Interface Unfold (`documents/admin.py`)
+* **`DocumentAdmin`** :
+  * CRUD complet (permet d'uploader des documents libres comme des documents rattachés
+    ensuite à d'autres apps).
+  * Recherche : `title`, `notes`, `tags__name`.
+  * Filtres : `tags`, `period`, `uploaded_by`.
+  * Renseigne automatiquement `uploaded_by = request.user` à la création.
+  * Action en masse : **« Télécharger l'archive ZIP »** (appelle `build_documents_zip()`).
+* **`DocumentTagAdmin`** : CRUD simple avec `prepopulated_fields = {"slug": ("name",)}`.
+
+### 5.4 Tests automatisés (`documents/tests/`)
+* Création d'un `Document` avec et sans `period`, vérification du chemin
+  `document_upload_path`.
+* Validation des extensions autorisées (rejet de `.exe`, `.sh`, etc.) et du format `period`.
+* Association de `DocumentTag` et filtrage.
+* Génération valide d'une archive `.zip` via `build_documents_zip()`, incluant la gestion
+  des collisions de titres identiques.
+
+---
+
+## 6. App `budget` — Folio V1 (grand livre & budget foyer)
+
+**Spécification de référence : `docs/SPEC.md`** (modèles, règles métier des services,
+interface, tests, hors-périmètre, décisions). Le texte importé recopiait cette spécification
+dans une version antérieure à plusieurs décisions (voir section 11) ; il n'est pas repris
+ici pour éviter deux sources contradictoires.
+
+Changements apportés à `budget` par l'architecture modulaire (reportés dans `docs/SPEC.md`) :
+* Le modèle `Document` sort de `budget` pour devenir l'app `documents` (section 5) : plus de
+  `document_type`, `is_bank_dossier`, ni de clés `transaction` / `account` / `member` ;
+  `budget` passe de 8 à 7 tables propres.
+* Les liens se font par des `ManyToManyField("documents.Document", blank=True)` déclarés dans
+  `budget` : `HouseholdMember.documents` (`related_name="household_members"`),
+  `BankAccount.documents` (`related_name="bank_accounts"`) et `Transaction.documents`
+  (`related_name="transactions"`, table de liaison explicite `TransactionDocument` : liens
+  jamais retirés, document rattaché non supprimable), sans jamais appeler
+  `Transaction.save()`.
+* L'export ZIP passe dans `documents/services/exports.py` ; `DocumentAdmin` passe dans
+  `documents/admin.py`.
+* `TransactionAdmin` : colonne **Justificatifs** et action **« + Joindre un justificatif »**
+  (dépôt d'un document pré-rempli avec `period = tx.period` puis rattachement, sans modifier
+  la transaction). `BankAccountAdmin` et `HouseholdMemberAdmin` :
+  `autocomplete_fields = ["documents"]`.
+
+---
+
+## 7. App `inventory` — gestion multi-inventaires & stock *(extension 1 — pipeline autonome)*
+
+Cataloguer le matériel, l'outillage, la quincaillerie et les composants électroniques (neufs
+ou récupérés) répartis dans plusieurs pièces/espaces, avec recherche globale ou ciblée et
+code de bac manuel.
+
+### 7.1 Modèles (4 tables)
+
+* **`Inventory`** : `name` (`CharField(max_length=100)`, unique), `slug`
+  (`SlugField(max_length=110)`, unique), `description` (`TextField`, blank=`True`),
+  `is_active` (`BooleanField`, default=`True`), `created_at`.
+* **`ItemCategory`** : `name` (`CharField(max_length=80)`, unique), `slug`
+  (`SlugField(max_length=90)`, unique), `is_active` (`BooleanField`, default=`True`).
+* **`InventoryItem`** :
+  * `inventory` (`ForeignKey(Inventory)`, on_delete=`PROTECT`, related_name=`"items"`)
+  * `name` (`CharField(max_length=200)`), `reference` (`CharField(max_length=120)`,
+    blank=`True`, db_index=`True`)
+  * `category` (`ForeignKey(ItemCategory)`, on_delete=`PROTECT`, related_name=`"items"`)
+  * `bin_code` (`CharField(max_length=30)`, db_index=`True` — ex. `"A-4-2"`, normalisé en
+    majuscules sans espaces)
+  * `quantity` (`DecimalField(max_digits=10, decimal_places=2)`, default=`Decimal("0.00")`)
+  * `unit` (`CharField(max_length=30)`, default=`"pièce"`)
+  * `min_stock_alert` (`DecimalField(max_digits=10, decimal_places=2)`,
+    default=`Decimal("0.00")`)
+  * `condition` (`CharField(max_length=15)`, choices : `NEW` *Neuf*, `SALVAGED`
+    *Récupération*, `USED` *Occasion*, `TO_TEST` *À tester*, default=`NEW`)
+  * `specs` (`TextField`, blank=`True`), `datasheet_url` (`URLField(max_length=500)`,
+    blank=`True`)
+  * `photo` (`ImageField(upload_to=item_photo_path)`, null=`True`, blank=`True`, extensions
+    `["jpg", "jpeg", "png", "webp"]` -> `inventory/<inventory_slug>/<uuid8><ext>`)
+  * `documents` (`ManyToManyField("documents.Document")`, blank=`True`,
+    related_name=`"inventory_items"` — notices, datasheets locales)
+  * `created_at`, `updated_at`
+  * Propriétés : `is_low_stock` (`min_stock_alert > 0 and quantity <= min_stock_alert`),
+    `full_location` (`f"{self.inventory.name} / {self.bin_code}"`), `cabinet_code` (premier
+    segment avant `-`).
+* **`StockMovement`** :
+  * `item` (`ForeignKey(InventoryItem)`, on_delete=`CASCADE`, related_name=`"movements"`)
+  * `delta` (`DecimalField(max_digits=10, decimal_places=2)` — positif = entrée, négatif =
+    sortie, `!= 0`)
+  * `quantity_after` (`DecimalField(max_digits=10, decimal_places=2)`)
+  * `reason` (`CharField(max_length=20)`, choices : `INITIAL`, `RESTOCK`, `CONSUMED`,
+    `PROJECT_USE`, `ADJUSTMENT`)
+  * `performed_by` (`ForeignKey(settings.AUTH_USER_MODEL)`, null=`True`, blank=`True`,
+    on_delete=`SET_NULL`)
+  * `reference_note` (`CharField(max_length=255)`, blank=`True`)
+  * `created_at` (`DateTimeField`, auto_now_add=`True`)
+
+### 7.2 Services (`inventory/services/`)
+* **`locations.py`** : `normalize_bin_code(raw_code: str) -> str` (strip, upper, validation
+  regex `^[A-Z0-9]+(-[A-Z0-9]+){1,3}$` — accepte `A-4-2`, `B-12`, `MUR1-E2-B4`), appelé dans
+  `InventoryItem.clean()` et `save()`.
+* **`stock.py`** :
+  * Exception `InsufficientStockError(Exception)`.
+  * `adjust_stock(item_id, delta, reason, performed_by=None, reference_note="") ->
+    StockMovement` : `transaction.atomic()` + `select_for_update()` ; refuse `delta == 0` ;
+    refuse `quantity + delta < 0.00` ; met à jour `item.quantity` et enregistre le
+    `StockMovement`.
+  * Création automatique d'un `StockMovement(reason=INITIAL)` lors de l'ajout d'un
+    `InventoryItem` avec `quantity > 0`.
+* **`queries.py`** : `search_inventory(query="", inventory_slug="", category_slug="",
+  bin_prefix="", condition="", in_stock_only=False, low_stock_only=False)` — cherche dans
+  tous les inventaires actifs si `inventory_slug` est vide, sinon dans l'inventaire ciblé
+  (`icontains` sur `name`, `reference`, `bin_code`, `specs` + `istartswith` sur
+  `bin_prefix`).
+* **`dashboard.py`** : `get_inventory_dashboard_context(request)` (filtrable via
+  `?inventory=all|<slug>`).
+
+### 7.3 Interface Unfold (`inventory/admin.py`)
+* **`InventoryItemAdmin`** : colonnes `inventory`, `bin_code` (badge), `name`, `reference`,
+  `category`, `quantity` + `unit`, `condition`, statut stock bas ; recherche globale (`name`,
+  `reference`, `bin_code`, `specs`, `inventory__name`) ; filtres (`inventory`, `category`,
+  `condition`, stock bas) ; actions en masse **« Retirer 1 unité (Consommé) »** et
+  **« Ajouter 1 unité (Réappro) »** ; `StockMovementInline` lecture seule ;
+  `autocomplete_fields = ["documents"]`.
+* **`StockMovementAdmin`** (lecture seule : `has_add_permission`, `has_change_permission`,
+  `has_delete_permission` = `False`), **`InventoryAdmin`**, **`ItemCategoryAdmin`**.
+* **Section Dashboard Inventaire** : sélecteur `?inventory=all|<slug>`, cartes KPI
+  (Références en stock, Alertes stock bas, Articles de récupération, Mouvements 7 derniers
+  jours), tableau répartition par inventaire, tableau alertes stock bas, tableau 15 derniers
+  mouvements.
+
+### 7.4 Hors-périmètre V1 (`inventory`) & file `tasks/queue/`
+* **Hors-périmètre** : étiquettes QR/codes-barres PDF, transfert inter-inventaires dédié,
+  plan 2D, import BOM KiCad/CSV, API REST externe.
+* **Tickets autonomes (`tasks/queue/`)** :
+  1. `001-inventory-models-and-bins.md` : app `inventory`, 4 modèles, `normalize_bin_code()`,
+     migrations, tests modèles.
+  2. `002-inventory-stock-and-search-services.md` : `adjust_stock()`,
+     `InsufficientStockError`, mouvement auto `INITIAL`, `search_inventory()`, tests
+     complets.
+  3. `003-inventory-unfold-admin.md` : `inventory/admin.py` (actions `-1`/`+1`, inlines,
+     lecture seule mouvements), ajout menu Unfold, tests admin.
+  4. `004-inventory-dashboard-integration.md` : `inventory/services/dashboard.py`,
+     intégration onglet/section Inventaire au dashboard de `folio`, tests d'intégration.
+
+---
+
+## 8. App `projects` — suivi de projets collaboratif multi-domaines *(extension 2 — pipeline autonome)*
+
+Piloter et partager des projets personnels de toute nature (dev, homelab, travaux,
+bricolage, aménagement, électronique) avec reprise à froid sans friction, fournitures liées
+au stock `inventory` et ressources documentaires via `documents`.
+
+### 8.1 Modèles (8 tables + liaisons M2M `documents.Document`)
+
+* **`ProjectCategory`** : `name` (`CharField(max_length=80)`, unique), `is_active`
+  (`BooleanField`, default=`True`).
+* **`Project`** : `name` (`CharField(max_length=150)`), `slug` (`SlugField(max_length=160)`,
+  unique), `category` (`ForeignKey(ProjectCategory)`, on_delete=`PROTECT`), `status`
+  (`IDEA`, `ACTIVE`, `PAUSED`, `DONE`, `ARCHIVED`, default=`ACTIVE`), `description`,
+  `next_action` (`CharField(max_length=255)`, blank=`True`), `budget_limit`
+  (`DecimalField(10, 2)`, null=`True`, blank=`True`), `target_date` (`DateField`,
+  null=`True`, blank=`True`), `documents` (`ManyToManyField("documents.Document")`,
+  blank=`True`, related_name=`"projects"`), `created_at`, `updated_at`.
+* **`ProjectMembership`** : `project` (`ForeignKey(Project)`, CASCADE,
+  related_name=`"memberships"`), `user` (`ForeignKey(settings.AUTH_USER_MODEL)`, CASCADE,
+  related_name=`"project_memberships"`), `role` (`OWNER`, `EDITOR`, `VIEWER`,
+  default=`EDITOR`), `joined_at`. Contrainte `UniqueConstraint(fields=["project", "user"])`.
+  Création d'un `Project` -> créateur ajouté automatiquement en `OWNER`. Interdiction de
+  supprimer ou rétrograder le dernier `OWNER`.
+* **`Task`** : `project` (`ForeignKey(Project)`, CASCADE, related_name=`"tasks"`), `title`
+  (`CharField(max_length=200)`), `description`, `status` (`TODO`, `IN_PROGRESS`, `WAITING`,
+  `DONE`, default=`TODO`), `priority` (`LOW`, `MEDIUM`, `HIGH`, default=`MEDIUM`),
+  `duration_bucket` (`15M`, `30M`, `1H`, `2H_PLUS`, default=`30M`), `energy_level` (`LOW`,
+  `MEDIUM`, `HIGH`, default=`MEDIUM`), `assignee` (`ForeignKey(User)`, null=`True`,
+  blank=`True`, SET_NULL, related_name=`"assigned_tasks"`), `waiting_reason`
+  (`CharField(max_length=255)`, blank=`True`), `due_date` (`DateField`, null=`True`,
+  blank=`True`), `completed_at` (`DateTimeField`, null=`True`, blank=`True` — renseigné
+  automatiquement à `DONE`, remis à `None` si réouverte), `documents`
+  (`ManyToManyField("documents.Document")`, blank=`True`, related_name=`"tasks"`),
+  `created_at`, `updated_at`. **Validation `clean()`** : si `assignee` est renseigné, il doit
+  être membre du `project`.
+* **`SessionLog`** : `project` (`ForeignKey(Project)`, CASCADE,
+  related_name=`"session_logs"`), `author` (`ForeignKey(User)`, PROTECT), `date`
+  (`DateField`, default=`timezone.localdate`), `duration_minutes`
+  (`PositiveSmallIntegerField`, null=`True`, blank=`True`), `summary` (`TextField`),
+  `next_step` (`CharField(max_length=255)`, blank=`True` — met à jour `project.next_action`
+  à la création s'il est renseigné), `created_at`.
+* **`ProjectDecision`** : `project` (`ForeignKey(Project)`, CASCADE,
+  related_name=`"decisions"`), `author` (`ForeignKey(User)`, PROTECT), `title`
+  (`CharField(max_length=200)`), `status` (`PROPOSED`, `ACCEPTED`, `SUPERSEDED`,
+  default=`ACCEPTED`), `context` (`TextField`, blank=`True`), `decision` (`TextField`),
+  `created_at`, `updated_at`.
+* **`SupplyItem`** : `project` (`ForeignKey(Project)`, CASCADE, related_name=`"supplies"`),
+  `task` (`ForeignKey(Task)`, null=`True`, blank=`True`, SET_NULL,
+  related_name=`"supplies"`), `inventory_item` (`ForeignKey("inventory.InventoryItem")`,
+  null=`True`, blank=`True`, SET_NULL, related_name=`"project_supplies"`), `name`
+  (`CharField(max_length=200)` — copié depuis `inventory_item.name` si vide à la création),
+  `quantity` (`DecimalField(10, 2)`, default=`Decimal("1.00")`), `unit`
+  (`CharField(max_length=30)`, blank=`True`), `estimated_unit_price` (`DecimalField(10, 2)`,
+  null=`True`, blank=`True`), `actual_unit_price` (`DecimalField(10, 2)`, null=`True`,
+  blank=`True`), `status` (`TO_BUY`, `ORDERED`, `RECEIVED`, `TAKEN_FROM_STOCK`,
+  default=`TO_BUY`), `supplier_name` (`CharField(max_length=120)`, blank=`True`),
+  `supplier_url` (`URLField(max_length=500)`, blank=`True`), `notes`, `created_at`,
+  `updated_at`. **Validation `clean()`** : `quantity > 0` ; prix unitaires `>= 0` si
+  renseignés ; si `task` est renseignée, `task.project == project` (et auto-remplit
+  `project` depuis `task` si omis).
+* **`ExternalLink`** : `project` (`ForeignKey(Project)`, CASCADE,
+  related_name=`"external_links"`), `task` (`ForeignKey(Task)`, null=`True`, blank=`True`,
+  SET_NULL, related_name=`"external_links"`), `title` (`CharField(max_length=200)`), `url`
+  (`URLField(max_length=500)`), `link_type` (`REPO`, `ISSUE_PR`, `DOC`, `SUPPLIER`,
+  `TUTORIAL`, `OTHER`, default=`OTHER`), `notes`, `created_by` (`ForeignKey(User)`,
+  PROTECT), `created_at`. **Validation `clean()`** : si `task` est renseignée,
+  `task.project == project`.
+
+*(`ForeignKey(User)` désigne partout `settings.AUTH_USER_MODEL`, voir `CLAUDE.md`.)*
+
+### 8.2 Permissions & services (`projects/services/`)
+
+* **Matrice des permissions (`permissions.py`)** (superusers : accès complet ; autres
+  `is_staff=True`) :
+  * `OWNER` : lecture, écriture tous objets du projet, gestion `ProjectMembership` et
+    suppression du projet.
+  * `EDITOR` : lecture et écriture (`Project` infos générales, `Task`, `SessionLog`,
+    `ProjectDecision`, `SupplyItem`, `ExternalLink`, liens `documents`), mais interdit de
+    gérer `ProjectMembership` ou supprimer le `Project`.
+  * `VIEWER` : lecture seule sur le projet et tous ses objets rattachés.
+  * Non-membre : aucun accès (ni lecture, ni écriture, ni visibilité dans les listes
+    déroulantes).
+  * Fonctions centrales : `get_accessible_projects(user)`, `get_editable_projects(user)`,
+    `can_edit_project(user, project)`, `can_manage_members(user, project)`, appliquées dans
+    `get_queryset()`, `formfield_for_foreignkey()` et `has_*_permission()`.
+* **Fournitures, budget & pont inventaire (`supplies.py`)** :
+  * `effective_unit_price` = `actual_unit_price` sinon `estimated_unit_price` sinon
+    `Decimal("0.00")`.
+  * `line_total` = `(quantity * effective_unit_price).quantize(Decimal("0.01"),
+    ROUND_HALF_UP)` (`0.00` si `TAKEN_FROM_STOCK` sans prix saisi).
+  * Totaux par projet : `total_to_buy`, `total_ordered`, `total_acquired` (`RECEIVED` +
+    `TAKEN_FROM_STOCK`), `grand_total`, `budget_remaining`, `is_over_budget` (si
+    `budget_limit` défini).
+  * `consume_supply_from_inventory(supply_item_id, user) -> SupplyItem` : dans
+    `transaction.atomic()`, vérifie `inventory_item` non nul et `status !=
+    TAKEN_FROM_STOCK`, appelle `inventory.services.stock.adjust_stock(item_id=...,
+    delta=-quantity, reason="PROJECT_USE", performed_by=user, reference_note=f"Projet :
+    {project.name}")`, passe `status = TAKEN_FROM_STOCK` et sauvegarde (laisse remonter
+    `InsufficientStockError`).
+* **Journaux (`sessions.py`)** : `log_session(...)` crée le `SessionLog` et met à jour
+  `project.next_action` si `next_step` non vide dans `transaction.atomic()`.
+* **Dashboard (`dashboard.py`)** : `get_projects_dashboard_context(request)` filtré sur
+  `get_accessible_projects(request.user)`.
+
+### 8.3 Interface Unfold (`projects/admin.py`)
+* **`ProjectAdmin`** : colonnes nom, catégorie, statut (badge), `next_action`, tâches
+  ouvertes, budget fournitures (`grand_total / budget_limit`) ; inlines
+  `ProjectMembershipInline` (éditable par `OWNER` uniquement) et `ExternalLinkInline` ;
+  `autocomplete_fields = ["documents"]`.
+* **`TaskAdmin`** : filtres (`project`, `status`, `duration_bucket`, `energy_level`,
+  `priority`, `assignee`) ; actions en masse **« Marquer comme terminée »**, **« Passer en En
+  cours »**, **« Passer en En attente »** ; `autocomplete_fields = ["documents"]`.
+* **`SupplyItemAdmin`** : `autocomplete_fields = ["inventory_item"]` ; colonnes `project`,
+  `name`, `quantity` + `unit`, `status`, stock disponible dans l'inventaire lié, fournisseur
+  (lien cliquable), total calculé ; actions en masse **« Prélever dans l'inventaire
+  (Stock) »**, **« Marquer comme Commandé »**, **« Marquer comme Reçu »**.
+* **`SessionLogAdmin`**, **`ProjectDecisionAdmin`**, **`ExternalLinkAdmin`**,
+  **`ProjectCategoryAdmin`**.
+* **Section Dashboard Projets (4 blocs)** :
+  1. Cartes **« Projets actifs »** (`ACTIVE`) : catégorie, `next_action`, dernière session,
+     progression `X / Y`, alerte `is_over_budget` ou fournitures `TO_BUY`.
+  2. Bloc **« Que faire maintenant ? »** : filtres
+     `?duration=15M|30M|1H|2H_PLUS&energy=LOW|MEDIUM|HIGH&mine=1` sur tâches
+     `TODO`/`IN_PROGRESS`.
+  3. Bloc **« Courses & Fournitures à acheter »** : synthèse `SupplyItem(TO_BUY)` des projets
+     actifs en indiquant si l'article lié est déjà disponible en stock dans `inventory`.
+  4. Bloc **« En attente (`WAITING`) »** : liste compacte avec `waiting_reason`.
+
+### 8.4 Hors-périmètre V1 (`projects`), tests & file `tasks/queue/`
+* **Hors-périmètre** : synchronisation API GitHub/Forgejo et webhooks ; vue Kanban
+  drag-and-drop ; imputation automatique d'un `SupplyItem` vers `budget.Transaction` ;
+  notifications push/e-mail ; chronomètre ou Gantt.
+* **Tests à couvrir (`projects/tests/`)** : matrice complète de permissions et cloisonnement
+  admin/dashboard ; protection du dernier `OWNER` ; validations `clean()` (assignee hors
+  projet, tâche d'un autre projet) ; automatisations (`OWNER` auto, `SessionLog.next_step`
+  -> `next_action`, `completed_at`) ; calculs `Decimal` `SupplyItem` et
+  `consume_supply_from_inventory()` (succès + rejet `InsufficientStockError`).
+* **Tickets autonomes (`tasks/queue/`)** :
+  1. `001-projects-models-and-constraints.md` : app `projects`, 8 modèles + M2M `documents`,
+     migrations, tests `clean()`.
+  2. `002-projects-permissions-and-services.md` : `permissions.py`, `sessions.py`, tests
+     complets de cloisonnement multi-utilisateurs.
+  3. `003-projects-supplies-inventory-bridge.md` : `supplies.py` (budget +
+     `consume_supply_from_inventory()` appelant `inventory.services.stock`), tests
+     atomiques.
+  4. `004-projects-unfold-admin-and-dashboard.md` : `projects/admin.py`, section Unfold et
+     intégration dashboard + tests d'intégration d'isolation entre utilisateurs.
+
+---
+
+## 9. Unification de l'interface Django Unfold (`folio`)
+
+* **Menu latéral (`UNFOLD["SIDEBAR"]["navigation"]`)** :
+  1. *Vue d'ensemble* (Tableau de bord)
+  2. *Finances (Folio)* (`budget`)
+  3. *Coffre documentaire* (`documents`)
+  4. *(Extension 1)* *Inventaire & Stock* (`inventory`)
+  5. *(Extension 2)* *Projets & Chantiers* (`projects`)
+  6. *Administration* (`accounts`, paramètres)
+* **Dashboard modulaire (`UNFOLD["DASHBOARD_CALLBACK"]`)** : assemble
+  `get_budget_dashboard_context(request)`, puis à terme
+  `get_inventory_dashboard_context(request)` et `get_projects_dashboard_context(request)`
+  dans un template organisé en onglets par domaine (**Finances** actif par défaut).
+
+---
+
+## 10. Points ouverts (à trancher avant ou pendant le développement de `documents`)
+
+Aucun point ouvert. Les quatre points relevés à l'import (liaison `Transaction.documents`,
+`svg`, validateur de période partagé, fichiers orphelins) ont été tranchés le 2026-12-08 :
+voir le journal (section 11) et celui de `docs/SPEC.md`.
+
+---
+
+## 11. Journal
+
+| Date | Décision | Raison |
+|---|---|---|
+| 2026-12-08 | Document maître importé dans `docs/ARCHITECTURE_MASTER.md` | Passage de Folio à une suite en monolithe modulaire (`accounts` → `documents` → `budget` / `inventory` → `projects`) |
+| 2026-12-08 | Section 2 : Python 3.12+ / Django 5.x remplacés par **Python 3.15 / Django 6.x** ; outil de sauvegarde renvoyé au point ouvert n° 7 de `docs/SPEC.md` | Décisions déjà prises dans `docs/SPEC.md` (Django 5.x ne prend pas en charge Python 3.15 ; CLI `sqlite3` absent) |
+| 2026-12-08 | Section 6 (`budget`) **condensée** en un renvoi à `docs/SPEC.md` et la liste des changements | Le texte importé recopiait une version antérieure de la spec : `HouseholdMember.user` en `CASCADE` (décidé : `PROTECT`), `Transaction.recurring_expense` en `SET_NULL` (décidé : `PROTECT`), `Transaction.members` sans table `TransactionMember`. Une seule source évite les contradictions |
+| 2026-12-08 | Section 10 du texte importé (« Consignes immédiates pour Claude Code ») non reprise ; remplacée par les points ouverts | Consignes ponctuelles de la session d'import, exécutées ce jour |
+| 2026-12-08 | Section 8.1 : précision que `ForeignKey(User)` désigne `settings.AUTH_USER_MODEL` | Convention du projet (`CLAUDE.md`) |
+| 2026-12-08 | Liaison `Transaction.documents` par une table explicite `TransactionDocument` (section 6 précisée) | Décision tracée dans le journal de `docs/SPEC.md` (point ouvert n° 8) |
+| 2026-12-08 | **`svg` retiré** des extensions autorisées (section 5.1) | Un SVG peut contenir du JavaScript qui, servi depuis le domaine de l'admin, s'exécuterait avec la session de l'utilisateur |
+| 2026-12-08 | **`validate_period` déplacé dans `common/validators.py`** (paquet sans modèle), importé par `documents` et `budget` (section 5.1) | `documents` ne peut pas importer `budget` ; aucune migration, Django sérialisant le validateur par sa valeur |
+| 2026-12-08 | **Fichiers orphelins acceptés en V1** (section 5.1) | Simplicité ; volume négligeable pour un foyer |
+| 2026-12-08 | Section 10 (points ouverts) condensée en un renvoi au journal | Les quatre points sont tranchés |

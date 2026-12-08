@@ -1,7 +1,10 @@
 # ROADMAP — Folio V1
 
-Référence : `docs/SPEC.md`. Chaque point est vérifiable ; une étape n'est cochée que lorsque
-la suite de tests est verte. Hors-périmètre : `docs/SPEC.md` section 7.
+Folio est une suite en monolithe modulaire (`accounts` → `documents` → `budget`, puis
+`inventory` et `projects` après la V1). Références : `docs/ARCHITECTURE_MASTER.md` (suite,
+app `documents`) et `docs/SPEC.md` (app `budget`). Chaque point est vérifiable ; une étape
+n'est cochée que lorsque la suite de tests est verte. Hors-périmètre : `docs/SPEC.md`
+section 7.
 
 ## Soirée 1 — Socle, grand livre, services et tests
 
@@ -40,16 +43,22 @@ la suite de tests est verte. Hors-périmètre : `docs/SPEC.md` section 7.
 - [x] Migration initiale créée et appliquée ; `makemigrations --check --dry-run` ne signale rien
 - [x] Tests axe 1 (immutabilité) : `save()` en mise à jour, `delete()`, `QuerySet.update()`, `QuerySet.delete()` échouent tous, et la ligne en base est inchangée
 
-### 4. `Document`
+### 4. App `documents` et liaison à `budget`
 
-- [ ] Modèle `Document` avec tous les champs de la spec 3.6 ; libellés des types en français
-- [ ] `document_upload_path` : `documents/<YYYY>/<MM>/tx_<id>_<uuid8><ext>`, `documents/<YYYY>/<MM>/free_<uuid8><ext>`, `documents/general/free_<uuid8><ext>`
-- [ ] Extensions limitées à `pdf`, `jpg`, `jpeg`, `png`, `webp`
-- [ ] `period` copiée depuis la transaction liée si vide
-- [ ] `is_bank_dossier` pré-coché à la création pour `RENT_RECEIPT`, `PAYSLIP`, `TAX_NOTICE`, `BANK_STATEMENT`, `CONTRACT`
-- [ ] Ajouter ou modifier un `Document` ne modifie jamais la `Transaction` liée
-- [ ] Migration créée et appliquée
-- [ ] Tests (fichiers dans un `MEDIA_ROOT` temporaire) : document lié (période héritée, chemin `tx_…`), document libre avec et sans période, extension refusée
+- [ ] Validateur de période déplacé dans `common/validators.py` ; `makemigrations --check --dry-run` ne signale rien
+- [ ] `accounts.User.__str__` renvoie le prénom ou, à défaut, l'identifiant
+- [ ] App `documents` créée, après `accounts` et avant `budget` dans `INSTALLED_APPS`, sans aucun import de `budget`
+- [ ] `DocumentTag` (`name` et `slug` uniques) et `Document` (ni type ni clé vers une app métier) ; libellés en français
+- [ ] `document_upload_path` : `documents/<YYYY>/<MM>/<uuid8><ext>` avec période, `documents/general/<uuid8><ext>` sans
+- [ ] Extensions limitées à la liste de `docs/ARCHITECTURE_MASTER.md` 5.1 (sans `svg`) ; période validée au format `AAAA-MM`
+- [ ] Service `create_document` (validation complète, étiquettes)
+- [ ] Service `build_documents_zip` : `<période ou general>/<nom nettoyé><ext>`, collisions suffixées `_2`, `_3`
+- [ ] `DocumentAdmin` (recherche, filtres, `uploaded_by` automatique, action « Télécharger l'archive ZIP ») et `DocumentTagAdmin` (slug pré-rempli)
+- [ ] Champs `documents` sur `HouseholdMember`, `BankAccount` et `Transaction` (table `TransactionDocument` : liens jamais retirés, document rattaché non supprimable)
+- [ ] Service `attach_documents` : rattachement a posteriori, ligne `Transaction` inchangée
+- [ ] Migrations créées et appliquées ; `makemigrations --check --dry-run` ne signale rien
+- [ ] Tests `documents/tests/` (`MEDIA_ROOT` temporaire) : chemins, extension refusée, période invalide, étiquettes, ZIP avec collisions, admin (`uploaded_by`, action ZIP)
+- [ ] Tests axe 6 : rattachement sans modification de la transaction ; retrait de lien et suppression d'un document rattaché refusés
 
 ### 5. Services : transactions (`budget/services/transactions.py`)
 
@@ -86,53 +95,43 @@ la suite de tests est verte. Hors-périmètre : `docs/SPEC.md` section 7.
 - [ ] Arrondis en `ROUND_HALF_UP` ; la somme des parts égale le total au centime près
 - [ ] Tests axe 5 : deux revenus + un revenu partagé, un seul membre avec revenu (100 % / 0 %), aucun revenu sur le mois avec repli, aucun revenu dans toute la base
 
-### 10. Services : export ZIP (`budget/services/documents.py`)
+### 10. Fin de la soirée 1
 
-- [ ] `build_documents_zip(queryset)` : archive en mémoire, arborescence `<période ou general>/<type>/<nom nettoyé><ext>`, collisions de noms suffixées
-- [ ] Tests axe 6 (ZIP) : archive lisible par `zipfile`, chemins attendus, deux documents de même titre tous deux présents
-
-### 11. Fin de la soirée 1
-
-- [ ] Suite complète verte (6 axes de la spec section 6)
+- [ ] Suite complète verte (6 axes de la spec section 6 et tests de `documents/`)
 - [ ] `makemigrations --check --dry-run` ne signale rien
 
 ## Soirée 2 — Interface Unfold, dashboard, Docker
 
-### 12. Admin des référentiels
+### 11. Admin des référentiels
 
-- [ ] `HouseholdMemberAdmin`, `ExpenseCategoryAdmin`, `IncomeTypeAdmin`
+- [ ] `HouseholdMemberAdmin` (`autocomplete_fields = ["documents"]`), `ExpenseCategoryAdmin`, `IncomeTypeAdmin`
+- [ ] `BankAccountAdmin` : `autocomplete_fields = ["documents"]`
 - [ ] `BankAccountAdmin` : colonnes solde actuel et statut d'approvisionnement du mois
 - [ ] `BankAccountAdmin` : champs facultatifs « Solde initial » et « Date du solde initial » à la création, qui créent l'`OPENING_BALANCE` via le service
 - [ ] `RecurringExpenseAdmin` : CRUD et action « Pointer comme payé pour le mois en cours » (charges déjà pointées signalées, pas d'erreur bloquante)
 - [ ] Tests (client de test) : création d'un compte avec solde initial, action de pointage
 
-### 13. `TransactionAdmin`
+### 12. `TransactionAdmin`
 
 - [ ] Aucune modification ni suppression possible (droits à `False`, pas de bouton, accès direct refusé)
 - [ ] Formulaire d'ajout : montant saisi en positif, signe appliqué par le service ; types proposés limités à `INCOME`, `EXPENSE_FIXED`, `EXPENSE_VARIABLE`
 - [ ] Colonne « Solde après opération » juste même avec un filtre de période actif
-- [ ] Colonne « Justificatifs » : liens vers les documents liés et lien « + Document » qui pré-remplit la transaction
+- [ ] Colonne « Justificatifs » : liens vers les documents liés et action « + Joindre un justificatif » (période pré-remplie, rattachement par le service)
 - [ ] Filtres : période, compte, type, catégorie, annulée ou non, avec ou sans justificatif
 - [ ] Action « Annuler par contre-passation » (virement : deux jambes) avec message de succès ou d'erreur en français
-- [ ] Recherche par libellé (nécessaire à l'autocomplétion de `DocumentAdmin`)
+- [ ] Recherche par libellé
 - [ ] Tests (client de test) : page de modification refusée, suppression refusée, contre-passation par l'action
 
-### 14. Virement interne
+### 13. Virement interne
 
 - [ ] Vue admin « Nouveau virement interne » (compte source, compte destination, montant, date, libellé, notes) qui appelle `create_internal_transfer`
 - [ ] Entrée dans le menu latéral Unfold
 - [ ] Erreurs de validation affichées dans le formulaire (même compte, montant nul)
 - [ ] Test : un POST valide crée les deux jambes
 
-### 15. `DocumentAdmin`
+### 14. Dashboard (`UNFOLD["DASHBOARD_CALLBACK"]`)
 
-- [ ] CRUD complet ; `transaction` en autocomplétion ; `?transaction=<id>` pré-remplit le champ
-- [ ] Filtres : type, période, dossier bancaire, membre, compte, lié ou libre
-- [ ] Action « Télécharger le dossier ZIP » qui renvoie l'archive
-- [ ] Test : l'action renvoie un `.zip` valide
-
-### 16. Dashboard (`UNFOLD["DASHBOARD_CALLBACK"]`)
-
+- [ ] Menu latéral Unfold : Vue d'ensemble, Finances, Coffre documentaire, Administration (`docs/ARCHITECTURE_MASTER.md` section 9)
 - [ ] Sélecteur de période `?period=YYYY-MM` (mois courant par défaut, valeur invalide ramenée au mois courant)
 - [ ] Bandeau d'alertes listant chaque compte à approvisionner avec solde actuel, reste à prélever et montant à approvisionner
 - [ ] Cartes KPI : revenus, dépenses fixes (payé / reste à payer), dépenses variables, total des liquidités (courant et épargne séparés)
@@ -141,7 +140,7 @@ la suite de tests est verte. Hors-périmètre : `docs/SPEC.md` section 7.
 - [ ] Tableau « Répartition du foyer » : revenus, prorata (avec « Prorata basé sur AAAA-MM » en cas de repli), part fixe, part variable, reste à vivre
 - [ ] Tests : dashboard en 200 sur base vide et avec données ; le bouton de pointage crée la transaction et refuse le double pointage
 
-### 17. Production, Docker et sauvegarde
+### 15. Production, Docker et sauvegarde
 
 - [ ] `config/wsgi.py` servi par Gunicorn ; WhiteNoise sert les statiques après `collectstatic`
 - [ ] Médias servis aux seuls utilisateurs connectés
@@ -151,8 +150,13 @@ la suite de tests est verte. Hors-périmètre : `docs/SPEC.md` section 7.
 - [ ] `scripts/backup_db.sh` : sauvegarde à chaud de la base (point ouvert n° 7) et archive de `media/` dans un dossier horodaté
 - [ ] Restauration testée : une sauvegarde rechargée dans un conteneur neuf retrouve soldes et documents
 
-### 18. Recette V1
+### 16. Recette V1
 
-- [ ] Scénario manuel complet sur base vierge, sans donnée réelle : membres, comptes avec solde initial, charges fixes, revenu, virement, pointage, contre-passation, document lié, document libre, export ZIP, alerte d'approvisionnement visible
+- [ ] Scénario manuel complet sur base vierge, sans donnée réelle : membres, comptes avec solde initial, charges fixes, revenu, virement, pointage, contre-passation, justificatif rattaché à une transaction, document libre étiqueté, export ZIP, alerte d'approvisionnement visible
 - [ ] Suite de tests complète verte
-- [ ] Aucune fonctionnalité de la spec section 7 introduite ; aucune commande de seed
+- [ ] Aucune fonctionnalité de la spec section 7 introduite ; aucune commande de seed ; ni `inventory` ni `projects` commencés
+
+## Après la V1 — extensions (pipeline `tasks/queue/`)
+
+- [ ] Tickets `tasks/queue/` de `inventory` rédigés (`docs/ARCHITECTURE_MASTER.md` section 7.4)
+- [ ] Tickets `tasks/queue/` de `projects` rédigés (`docs/ARCHITECTURE_MASTER.md` section 8.4)

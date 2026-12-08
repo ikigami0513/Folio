@@ -95,7 +95,8 @@ Dans le chat (pas dans le code), pour chaque proposition :
 
 | Fichier | Contenu |
 |---|---|
-| `docs/SPEC.md` | Cahier des charges V1 : principes, stack, **modèle de données** (8 tables), **règles métier des services**, interface Unfold, tests attendus, **hors-périmètre V1 (section 7) : à relire avant de proposer une fonctionnalité**, **points ouverts et journal des décisions (section 9)** |
+| `docs/ARCHITECTURE_MASTER.md` | Suite `folio` en monolithe modulaire : **graphe de dépendances et contrats inter-apps (section 3)**, spec des apps `accounts` (4), **`documents` (5)**, `inventory` (7) et `projects` (8, extensions après la V1), menu et dashboard Unfold (9), **points ouverts de `documents` (10)**, journal (11) |
+| `docs/SPEC.md` | Cahier des charges de l'app `budget` (V1) : principes, stack, **modèle de données** (8 tables), **règles métier des services**, interface Unfold, tests attendus, **hors-périmètre V1 (section 7) : à relire avant de proposer une fonctionnalité**, **points ouverts et journal des décisions (section 9)** |
 | `ROADMAP.md` | Liste de points à cocher (modifiée après validation) |
 | `README.md` | (à créer) présentation, installation, déploiement |
 
@@ -105,25 +106,29 @@ avant toute proposition sur son thème, même si la tâche part d'un autre dossi
 
 ## Le projet
 
-**Folio** : application web **auto-hébergée** (serveur personnel Linux, conteneur derrière
-Tailscale) pour suivre les comptes bancaires, l'épargne, les charges fixes mensuelles et les
-justificatifs financiers d'un foyer de **2 personnes**. Interface unique : l'admin Django
-Unfold (`/admin/`).
+**Folio** : suite web **auto-hébergée** (serveur personnel Linux, conteneur derrière
+Tailscale) d'outils domestiques d'un foyer de **2 personnes**, en **monolithe modulaire**
+Django : `accounts` (utilisateurs), `documents` (coffre de fichiers partagé), `budget`
+(comptes, épargne, charges fixes, grand livre), puis après la V1 `inventory` et `projects`.
+Une seule base, un seul `media/`, interface unique : l'admin Django Unfold (`/admin/`).
 
 - **Backend** : **Django 6.x** sur le Python de la machine (3.15), Poetry, Django Unfold,
   SQLite en mode WAL, Gunicorn + WhiteNoise en production, `django-environ` pour les
   réglages. L'image Docker utilise la même série de Python.
 - **Cœur métier** : un **grand livre immuable** (`Transaction`, *append-only*, corrections par
-  contre-passation) dont tous les soldes sont **calculés** ; un coffre de justificatifs
-  (`Document`) exportable en `.zip`.
+  contre-passation) dont tous les soldes sont **calculés** ; un coffre documentaire agnostique
+  (`documents.Document`, étiquettes libres) exportable en `.zip`, relié aux modèles de
+  `budget` par des M2M déclarés côté `budget`.
 - Versions exactes : à figer à l'installation (voir « Versions figées ») ; vérifier que la
   version de Django retenue prend officiellement en charge la version de Python utilisée.
 
 ## Carte du code
 
-Seuls les éléments du tableau existent. Structure cible restante (spec section 8) : dans
-`budget/`, `services/`, `admin.py` et le modèle `Document` ; puis `scripts/backup_db.sh`, `Dockerfile`,
-`docker-compose.yml`. Ne jamais présenter un élément comme existant avant de l'avoir vérifié.
+Seuls les éléments du tableau existent. Structure cible restante : l'app `documents/`
+(`models.py`, `services/exports.py`, `admin.py`, `tests/`) ; dans `budget/`, `services/` et
+`admin.py` ; puis `scripts/backup_db.sh`, `Dockerfile`, `docker-compose.yml`. `inventory/` et
+`projects/` ne sont pas à créer avant la fin de la V1. Ne jamais présenter un élément comme
+existant avant de l'avoir vérifié.
 
 | Chemin | Rôle |
 |---|---|
@@ -139,14 +144,30 @@ Seuls les éléments du tableau existent. Structure cible restante (spec section
 
 ## Ordre de développement
 
-L'ordre est celui de `ROADMAP.md` (Soirée 1 : socle, modèles, grand livre, services, tests ;
-Soirée 2 : admin Unfold, virement interne, dashboard, Docker et sauvegarde). Chaque point
-est une case à cocher concrète et vérifiable, sans durée ni estimation.
+L'ordre est celui de `ROADMAP.md` (Soirée 1 : socle, modèles, grand livre, app `documents`
+et sa liaison à `budget`, services, tests ; Soirée 2 : admin Unfold, virement interne,
+dashboard, Docker et sauvegarde). Chaque point est une case à cocher concrète et vérifiable,
+sans durée ni estimation. `inventory` et `projects` ne commencent qu'après la V1 (pipeline
+`tasks/queue/` décrit dans `docs/ARCHITECTURE_MASTER.md`).
 
 ## Décisions et pièges à respecter dès le socle
 
-Les décisions de conception sont dans `docs/SPEC.md`. Ne sont notés ici que les points
-d'implémentation transverses :
+Les décisions de conception sont dans `docs/SPEC.md` et `docs/ARCHITECTURE_MASTER.md`. Ne sont
+notés ici que les points d'implémentation transverses :
+
+- **Graphe de dépendances des apps, sans cycle** : `accounts` → `documents` → `budget` /
+  `inventory` → `projects` (détail : `docs/ARCHITECTURE_MASTER.md` section 3). Une app
+  n'importe jamais une app de même niveau ou de niveau supérieur (`documents` ne connaît pas
+  `budget` ; `budget` et `inventory` ne s'importent pas). Vérifier par grep des imports
+  avant d'en ajouter un.
+- **Aucune écriture sur le modèle d'une autre app** (`.save()`, `.update()`, `.delete()`,
+  `objects.create()`) : passer par une fonction publique de `<app>/services/`, dans
+  `transaction.atomic()`.
+- **`documents` est agnostique** : ni `document_type`, ni clé étrangère vers une app métier,
+  ni `GenericForeignKey`. Le lien est un `ManyToManyField("documents.Document")` déclaré
+  par le modèle consommateur ; le classement passe par `DocumentTag`.
+- **Fichiers** : chaque app écrit dans son sous-dossier de `MEDIA_ROOT` (`documents/...`,
+  `inventory/...`).
 
 - **Modèle utilisateur personnalisé** : `accounts.User(AbstractUser)` vide, et
   `AUTH_USER_MODEL = "accounts.User"` déclaré **avant la toute première migration** (en

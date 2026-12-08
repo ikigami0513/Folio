@@ -9,7 +9,7 @@ Créer une application web **auto-hébergée** (serveur personnel Linux / Docker
 2. **Soldes 100 % calculés** : aucun solde n'est stocké en dur sur les comptes. Le solde initial d'un compte avant déploiement est une transaction `OPENING_BALANCE`.
 3. **Virements internes natifs** : gestion propre des mouvements entre comptes courants, compte joint et épargne/investissement (livrets d'épargne, compte-titres) sans fausser les dépenses ni les revenus.
 4. **Alerte d'approvisionnement en temps réel** : comparaison directe entre le **solde actuel** de chaque compte et ses **charges fixes restant à payer** sur la période en cours, avec alerte visuelle si le solde est insuffisant.
-5. **Dossier de preuve bancaire (`Document`)** : stockage local des justificatifs liés à une transaction (quittances de loyer, factures, tickets) ou libres (fiches de paie, avis d'imposition, relevés bancaires, bail), avec export `.zip` en un clic.
+5. **Dossier de preuve bancaire** : les justificatifs (quittances de loyer, factures, tickets, fiches de paie, avis d'imposition, relevés bancaires, bail) sont stockés dans le coffre documentaire partagé, l'app `documents` (`docs/ARCHITECTURE_MASTER.md` section 5), avec export `.zip` en un clic ; `budget` les rattache à ses transactions, comptes et membres.
 6. **Interface unique Django Unfold** : pas de frontend custom ni de vue mobile dédiée en V1.
 7. **Aucune donnée personnelle en seed** : toutes les vraies données seront saisies manuellement après déploiement. Des données fictives ne servent que dans les tests automatisés.
 8. **Délai cible** : V1 complète, testée et dockerisée en **1 à 2 soirées**.
@@ -20,6 +20,7 @@ Créer une application web **auto-hébergée** (serveur personnel Linux / Docker
 
 * **Python 3.15** (version de la machine de développement, reprise dans l'image Docker), gestion des dépendances via **Poetry** (`virtualenvs.in-project = true`).
 * **Django 6.x** + **Django Unfold** (thème admin, KPI, filtres, actions en masse).
+* **Monolithe modulaire** : `budget` est une app de la suite `folio` ; découpage, graphe de dépendances (`accounts` → `documents` → `budget`) et contrats inter-apps dans `docs/ARCHITECTURE_MASTER.md`.
 * **Modèle utilisateur personnalisé** : app `accounts`, `User(AbstractUser)` vide, `AUTH_USER_MODEL = "accounts.User"` déclaré avant la première migration.
 * **Base de données** : **SQLite** configuré en mode **WAL** (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;`), avec un script de sauvegarde à chaud via l'API backup SQLite (`sqlite3 ... ".backup ..."`) couplé à l'archivage du dossier `media/`.
 * **Déploiement** : `Dockerfile` + `docker-compose.yml` (Gunicorn + WhiteNoise, volumes persistants pour SQLite et `media/`).
@@ -33,12 +34,13 @@ Créer une application web **auto-hébergée** (serveur personnel Linux / Docker
 
 ## 3. Modèle de Données (App `budget` — 8 tables)
 
-*(Le modèle utilisateur `accounts.User` vit dans une app séparée, hors de ces 7 tables : voir section 2.)*
+*(Le modèle utilisateur `accounts.User` et le coffre `documents.Document` vivent dans des apps séparées, hors de ces 8 tables : voir section 2 et `docs/ARCHITECTURE_MASTER.md`. Les liens vers `documents.Document` sont des `ManyToManyField` déclarés côté `budget`.)*
 
 ### 3.1 `HouseholdMember`
 Profil léger rattaché obligatoirement à un utilisateur Django (pas de champ `name` : l'affichage utilise `user.first_name` ou `user.username`).
 * `user` (`OneToOneField(settings.AUTH_USER_MODEL)`, on_delete=`PROTECT` — un utilisateur lié à un membre ne peut pas être supprimé)
 * `is_active` (`BooleanField`, default=`True` — un membre qui quitte le foyer est désactivé, jamais supprimé ; la suppression d'un membre cité dans une transaction est de toute façon refusée, voir `TransactionMember` en 3.5)
+* `documents` (`ManyToManyField("documents.Document")`, blank=`True`, related_name=`"household_members"` — ex. fiches de paie, avis d'imposition, contrats)
 * `__str__()` : retourne `self.user.first_name or self.user.username`.
 
 ### 3.2 `ExpenseCategory` & `IncomeType`
@@ -51,6 +53,7 @@ Aucun solde stocké en base.
 * `name` (`CharField` — ex. `"Compte Joint"`, `"Compte Courant"`, `"Livret d'épargne"`)
 * `account_type` (`CharField`, choices : `CHECKING`, `JOINT`, `SAVINGS`, `INVESTMENT`)
 * `owners` (`ManyToManyField(HouseholdMember)`)
+* `documents` (`ManyToManyField("documents.Document")`, blank=`True`, related_name=`"bank_accounts"` — ex. relevés mensuels globaux, RIB, attestations d'épargne)
 * `is_active` (`BooleanField`, default=`True`)
 * `__str__()` : `f"{self.bank_name} - {self.name}"`.
 
@@ -89,6 +92,7 @@ Journal unique de tous les mouvements réels sur les comptes.
 * `recurring_expense` (`ForeignKey(RecurringExpense)`, null=`True`, blank=`True`, on_delete=`PROTECT` — une charge déjà pointée se retire par `is_active=False` ou `end_date`)
 * `transfer_group_id` (`UUIDField`, null=`True`, blank=`True`, db_index=`True` — identique sur les deux jambes d'un virement interne)
 * `reversed_transaction` (`OneToOneField("self")`, null=`True`, blank=`True`, on_delete=`PROTECT`, related_name=`"reversal"`)
+* `documents` (`ManyToManyField("documents.Document")`, blank=`True`, `through="TransactionDocument"`, related_name=`"transactions"` — justificatifs rattachés à tout moment, sans jamais appeler `Transaction.save()` ; table de liaison explicite, voir plus bas)
 * `notes` (`TextField`, blank=`True`)
 * `created_at` (`DateTimeField`, auto_now_add=`True`)
 
@@ -98,6 +102,7 @@ Journal unique de tous les mouvements réels sur les comptes.
    * Surcharger un `TransactionQuerySet` custom pour bloquer également `.update()` et `.delete()` en masse (ce qui couvre `bulk_update()`), ainsi que `bulk_create()`, qui contourne `save()` et donc la validation. Ce QuerySet sert aussi de manager de base (`Meta.base_manager_name = "objects"`).
    * Toutes les clés étrangères depuis ou vers `Transaction` sont en `PROTECT` : `CASCADE` et `SET_NULL` sont appliqués par Django en SQL direct, hors de tout QuerySet.
    * **Membres (`TransactionMember`)** : table de liaison explicite de `members`, clés `transaction` et `member` en `PROTECT`, couple unique. Ses lignes ne sont ni modifiées ni supprimées (son QuerySet bloque `update()` / `delete()`, donc `.remove()`, `.clear()` et `.set()` avec retrait). Les membres d'une transaction s'écrivent **une seule fois, en un seul appel** (`members.set([...])` à la création) : un ajout est refusé si la transaction a déjà des membres. Faille acceptée : une transaction créée sans membre peut en recevoir une fois plus tard (aucun écran ne le permet).
+   * **Justificatifs (`TransactionDocument`)** : table de liaison explicite de `documents`, clés `transaction` et `document` en `PROTECT`, couple unique. Les liens s'ajoutent **à tout moment et en plusieurs fois** (contrairement aux membres), mais ne sont ni modifiés ni supprimés (QuerySet gardé : `update()` / `delete()`, donc `.remove()`, `.clear()` et `.set()` avec retrait, sont refusés). Conséquence acceptée : un document rattaché à une transaction ne peut plus être supprimé du coffre, et un rattachement erroné reste visible.
    * Dans Django Admin : `has_change_permission()` et `has_delete_permission()` retournent `False`.
 2. **Correction par contre-passation (`reverse_transaction`)** :
    * Une transaction déjà annulée (`hasattr(tx, "reversal")`) ou de type `REVERSAL` ne peut pas être annulée une seconde fois.
@@ -112,31 +117,8 @@ Journal unique de tous les mouvements réels sur les comptes.
 4. **Unicité du pointage des charges fixes** :
    * Impossible de pointer deux fois la même `RecurringExpense` sur la même `period` tant que la transaction existante n'a pas été annulée par un `REVERSAL`.
 
-### 3.6 `Document` (Justificatifs & Dossier Bancaire)
-Modèle séparé et modifiable sur ses métadonnées afin de pouvoir rattacher une pièce justificative a posteriori ou archiver des documents libres sans jamais altérer `Transaction`.
-* `title` (`CharField(max_length=200)` — ex. `"Quittance loyer décembre 2026"`, `"Avis d'imposition 2026"`)
-* `document_type` (`CharField(max_length=20)`, choices) :
-  * `RENT_RECEIPT` : Quittance de loyer
-  * `INVOICE` : Facture
-  * `RECEIPT` : Ticket de caisse
-  * `PAYSLIP` : Bulletin de salaire
-  * `TAX_NOTICE` : Avis d'imposition
-  * `BANK_STATEMENT` : Relevé / Attestation bancaire
-  * `CONTRACT` : Contrat / Bail
-  * `OTHER` : Autre justificatif
-* `file` (`FileField(upload_to=document_upload_path)`, validé via `FileExtensionValidator(allowed_extensions=["pdf", "jpg", "jpeg", "png", "webp"])`)
-* `transaction` (`ForeignKey(Transaction)`, null=`True`, blank=`True`, on_delete=`PROTECT`, related_name=`"documents"` — **optionnel** pour autoriser les documents libres)
-* `account` (`ForeignKey(BankAccount)`, null=`True`, blank=`True`, on_delete=`PROTECT` — utile notamment pour classer un relevé bancaire mensuel global)
-* `member` (`ForeignKey(HouseholdMember)`, null=`True`, blank=`True`, on_delete=`PROTECT` — utile pour classer une fiche de paie, un contrat ou un avis d'imposition)
-* `period` (`CharField(max_length=7)`, blank=`True`, db_index=`True` — format `YYYY-MM` ; si `transaction` est renseignée et `period` vide, copié automatiquement depuis `transaction.period`)
-* `is_bank_dossier` (`BooleanField`, default=`False` — marque les pièces à inclure dans un dossier de preuve bancaire / prêt immobilier ; pré-coché automatiquement à la création si `document_type` fait partie de `{RENT_RECEIPT, PAYSLIP, TAX_NOTICE, BANK_STATEMENT, CONTRACT}`)
-* `notes` (`TextField`, blank=`True`)
-* `uploaded_at` (`DateTimeField`, auto_now_add=`True`)
-
-#### Stockage des fichiers (`document_upload_path`)
-* Si rattaché à une transaction : `documents/<YYYY>/<MM>/tx_<transaction_id>_<uuid8><ext>`.
-* Si document libre avec `period` : `documents/<YYYY>/<MM>/free_<uuid8><ext>`.
-* Si document libre sans `period` (ex. bail, contrat) : `documents/general/free_<uuid8><ext>`.
+### 3.6 `Document` (déplacé)
+Le modèle `Document` n'appartient plus à `budget` : c'est l'app agnostique `documents` (`DocumentTag`, `Document`), spécifiée dans `docs/ARCHITECTURE_MASTER.md` section 5. Il n'a plus de `document_type`, de `is_bank_dossier` ni de clés `transaction` / `account` / `member` : le classement passe par des étiquettes libres, et les liens par les champs `documents` de `HouseholdMember`, `BankAccount` et `Transaction` (voir journal).
 
 ---
 
@@ -188,8 +170,9 @@ Pour chaque `BankAccount` actif et une `period` donnée :
 * `has_warning` : `True` si `current_balance < fixed_remaining` (`shortfall > 0`).
 * `member_fixed_share` : part des charges fixes de ce compte revenant à chaque membre (utile pour savoir combien chacun doit virer sur le Compte Joint).
 
-### 4.6 Export du Dossier de Preuve (`documents.py`)
-* Fonction `build_documents_zip(documents_queryset) -> BytesIO` : génère une archive `.zip` en mémoire classant proprement les fichiers par sous-dossiers (`<period_ou_general>/<document_type>/<nom_nettoye><ext>`), avec gestion des collisions de noms.
+### 4.6 Export du Dossier de Preuve (déplacé)
+* `build_documents_zip()` vit dans `documents/services/exports.py` (`docs/ARCHITECTURE_MASTER.md` section 5.2) ; `budget` ne fait que lui passer un `QuerySet` de documents.
+* Rattacher un justificatif à une `Transaction` existante passe par un service de `budget/services/transactions.py`, qui écrit dans la table de liaison sans jamais appeler `Transaction.save()`.
 
 ---
 
@@ -212,21 +195,19 @@ Sélecteur de période (`?period=YYYY-MM`, par défaut le mois en cours) avec 5 
 
 ### 5.2 Vues d'Administration Unfold
 * **`TransactionAdmin`** (lecture + ajout uniquement, jamais de modification/suppression) :
-  * Affichage de la colonne calculée **Solde après opération** (window function) et d'une colonne **Justificatifs** affichant les liens vers les `Document` liés + un lien direct **« + Document »** (`/admin/budget/document/add/?transaction=<id>`).
+  * Affichage de la colonne calculée **Solde après opération** (window function) et d'une colonne **Justificatifs** affichant les liens vers les `documents.Document` liés + une action **« + Joindre un justificatif »** (dépôt d'un document pré-rempli avec `period = tx.period`, puis rattachement par le service, sans modifier la transaction).
   * Filtres : `period`, `account`, `transaction_type`, `category`, présence d'annulation, présence de justificatif (`documents__isnull`).
   * Action en masse / bouton ligne : **« Annuler par contre-passation »** (crée le `REVERSAL`).
   * Formulaire d'ajout ergonomique : saisie du montant en positif autorisée avec conversion automatique du signe selon le type choisi.
   * **Formulaire dédié « Nouveau virement interne »** accessible depuis le menu Unfold (Compte source, Compte destination, Montant, Date, Libellé, Notes) qui appelle `create_internal_transfer()`.
-* **`DocumentAdmin`** :
-  * CRUD complet permettant d'ajouter un document libre ou rattaché à une transaction (`autocomplete_fields = ["transaction"]`).
-  * Filtres : `document_type`, `period`, `is_bank_dossier`, `member`, `account`, rattaché ou libre (`transaction__isnull`).
-  * Action en masse : **« Télécharger le dossier ZIP »** (appelle `build_documents_zip()`).
+* **`DocumentAdmin`** : déplacé dans `documents/admin.py` (`docs/ARCHITECTURE_MASTER.md` section 5.3).
 * **`RecurringExpenseAdmin`** :
   * CRUD complet + action en masse **« Pointer comme payé pour le mois en cours »**.
 * **`BankAccountAdmin`** :
   * Affiche en liste le **solde actuel** calculé et le statut d'approvisionnement.
   * Option pratique à la création d'un compte : champ optionnel `initial_balance` / `initial_balance_date` dans le formulaire admin qui génère automatiquement la transaction `OPENING_BALANCE` correspondante.
-* **`HouseholdMemberAdmin`**, **`ExpenseCategoryAdmin`**, **`IncomeTypeAdmin`**.
+  * `autocomplete_fields = ["documents"]`.
+* **`HouseholdMemberAdmin`** (avec `autocomplete_fields = ["documents"]`), **`ExpenseCategoryAdmin`**, **`IncomeTypeAdmin`**.
 
 ---
 
@@ -238,7 +219,7 @@ Couvrir dans `budget/tests/` :
 3. **Virements internes** : vérification de la création atomique des deux jambes `-X` / `+X`, impact exact sur les deux comptes, impact nul sur les revenus/dépenses du mois, et contre-passation simultanée des deux jambes.
 4. **Charges fixes & alertes d'approvisionnement** : pointage d'une charge fixe, rejet d'un double pointage, réactivation après contre-passation, calcul exact de `shortfall` et déclenchement de `has_warning` lorsque `current_balance < fixed_remaining`.
 5. **Prorata** : cas 2 revenus + revenu partagé, cas 1 seul membre avec revenu (`100 % / 0 %`), et cas `0 €` de revenu sur le mois courant avec repli sur le dernier mois connu.
-6. **Documents & Dossier bancaire** : création d'un `Document` lié à une `Transaction` (héritage automatique de `period`), création d'un `Document` libre (`transaction=None`), validation des extensions autorisées, et génération valide de l'archive `.zip`.
+6. **Liaison `documents.Document`** : rattachement a posteriori d'un document à une `Transaction` sans casser l'immutabilité (ligne inchangée, lien conservé). Les tests propres au coffre (chemins, extensions, ZIP) sont dans `documents/tests/` (`docs/ARCHITECTURE_MASTER.md` section 5.4).
 
 ---
 
@@ -256,12 +237,12 @@ Couvrir dans `budget/tests/` :
 
 ### Soirée 1 — Socle, Grand Livre Immuable, Documents, Services & Tests
 1. Setup Poetry + Django 6 + modèle utilisateur personnalisé + Django Unfold + SQLite WAL + config `.env` (`MEDIA_ROOT`, `MEDIA_URL`).
-2. Modèles dans `budget/models.py` (incluant `Transaction` immuable et `Document` avec `transaction` optionnel) + migrations.
-3. Services dans `budget/services/` (`transactions.py`, `balances.py`, `recurring.py`, `prorata.py`, `analytics.py`, `documents.py`).
+2. Modèles dans `budget/models.py` (incluant `Transaction` immuable) + app `documents` (`DocumentTag`, `Document`) reliée à `budget` en M2M + migrations.
+3. Services dans `budget/services/` (`transactions.py`, `balances.py`, `recurring.py`, `prorata.py`, `analytics.py`) et `documents/services/exports.py`.
 4. Suite complète de tests automatisés validant les 6 axes de la section 6.
 
 ### Soirée 2 — Interface Unfold, Virement Interne, Dashboard & Docker
-1. Configuration `admin.py` avec Unfold : `TransactionAdmin` (solde progressif, contre-passation, liens vers documents), `DocumentAdmin` (action export `.zip`), vue admin dédiée aux virements internes, `RecurringExpenseAdmin` (action pointage), `BankAccountAdmin` (création auto de l'`OPENING_BALANCE`).
+1. Configuration `admin.py` avec Unfold : `TransactionAdmin` (solde progressif, contre-passation, liens vers documents), `DocumentAdmin` dans `documents/admin.py` (action export `.zip`), vue admin dédiée aux virements internes, `RecurringExpenseAdmin` (action pointage), `BankAccountAdmin` (création auto de l'`OPENING_BALANCE`).
 2. Dashboard Unfold complet (bandeau d'alertes d'approvisionnement, KPI, tableau comptes, pointage rapide des charges fixes, répartition du foyer).
 3. `Dockerfile`, `docker-compose.yml` (volumes SQLite + `media/`), WhiteNoise et script `scripts/backup_db.sh` (backup SQLite à chaud + archive `media/`).
 
@@ -287,6 +268,8 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 7. **Script de sauvegarde** : le CLI `sqlite3` est absent de la machine et des images Python
    *slim* ; l'API `sqlite3.Connection.backup()` de Python fait la même sauvegarde à chaud sans
    dépendance.
+8. ~~`Transaction.documents` : table de liaison automatique ou explicite~~ : tranché le
+   2026-12-08 (voir le journal).
 
 ### Journal
 
@@ -300,3 +283,5 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 | 2026-12-08 | **`Transaction.recurring_expense` en `PROTECT`** au lieu de `SET_NULL` (section 3.5 modifiée, point ouvert n° 3 tranché ; texte du point condensé en un renvoi au journal) | `SET_NULL` est appliqué par un `UPDATE` SQL direct qui contourne le `TransactionQuerySet` et ferait perdre leur charge aux pointages passés ; une charge pointée se retire par `is_active=False` ou `end_date` |
 | 2026-12-08 | **Table de liaison explicite `TransactionMember`** pour `Transaction.members` : clés en `PROTECT`, lignes jamais modifiées ni supprimées, membres écrits une seule fois à la création (sections 3, 3.1 et 3.5 modifiées : 8 tables ; point ouvert n° 4 tranché ; texte du point condensé en un renvoi au journal) | Avec la table automatique, supprimer un `HouseholdMember` efface ses liens sans signal `m2m_changed` ; une table explicite règle la suppression (`PROTECT`) et les modifications (QuerySet gardé) avec les mêmes outils que `Transaction`. Contrepartie : `members` ne peut pas figurer dans `fields` d'un `ModelAdmin` (`admin.E013`), le formulaire d'ajout de `TransactionAdmin` utilisera un champ de formulaire |
 | 2026-12-08 | Immutabilité de `Transaction` précisée (section 3.5, contraintes 1 et 3) : `full_clean()` et `INSERT` forcé dans `save()`, `bulk_create()` bloqué, QuerySet gardé aussi comme manager de base, règles de signe en contraintes `CHECK` | Aucune écriture non validée ni aucun contournement du grand livre, par aucun chemin ; une même règle `CHECK` protège la base et donne le message français de `full_clean()` |
+| 2026-12-08 | **Architecture modulaire** (`docs/ARCHITECTURE_MASTER.md`) : `Document` sort de `budget` pour l'app agnostique `documents` ; section 3.6 **condensée** en un renvoi (champs `document_type`, `is_bank_dossier`, `transaction`, `account`, `member` et chemins `tx_` / `free_` supprimés) ; `budget` passe à 7 tables ; champs `documents` (M2M) ajoutés en 3.1, 3.3 et 3.5 ; principe 5, sections 2, 4.6, 5.2, 6 (axe 6) et 8 modifiées ; point ouvert n° 8 ajouté | Un seul coffre partagé par toutes les apps de la suite, qui ne connaît aucune app métier : la liaison est portée par les consommateurs, le classement par des étiquettes libres |
+| 2026-12-08 | **Table de liaison explicite `TransactionDocument`** pour `Transaction.documents` : clés en `PROTECT`, liens ajoutables à tout moment mais jamais modifiés ni supprimés (sections 3 et 3.5 modifiées : 8 tables ; point ouvert n° 8 tranché, texte condensé en un renvoi au journal). Les liens `documents` de `HouseholdMember` et `BankAccount` restent des tables automatiques | Avec la table automatique, supprimer un `Document` efface ses liens en SQL direct et `remove()` détache un justificatif sans trace. Contrepartie acceptée : un document rattaché ne peut plus être supprimé du coffre, un rattachement erroné reste visible |
