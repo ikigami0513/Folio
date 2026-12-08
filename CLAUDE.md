@@ -95,7 +95,7 @@ Dans le chat (pas dans le code), pour chaque proposition :
 
 | Fichier | Contenu |
 |---|---|
-| `docs/SPEC.md` | Cahier des charges V1 : principes, stack, **modèle de données** (7 tables), **règles métier des services**, interface Unfold, tests attendus, **hors-périmètre V1 (section 7) : à relire avant de proposer une fonctionnalité**, **points ouverts et journal des décisions (section 9)** |
+| `docs/SPEC.md` | Cahier des charges V1 : principes, stack, **modèle de données** (8 tables), **règles métier des services**, interface Unfold, tests attendus, **hors-périmètre V1 (section 7) : à relire avant de proposer une fonctionnalité**, **points ouverts et journal des décisions (section 9)** |
 | `ROADMAP.md` | Liste de points à cocher (modifiée après validation) |
 | `README.md` | (à créer) présentation, installation, déploiement |
 
@@ -122,7 +122,7 @@ Unfold (`/admin/`).
 ## Carte du code
 
 Seuls les éléments du tableau existent. Structure cible restante (spec section 8) : dans
-`budget/`, `services/`, `admin.py` et les modèles `Transaction` / `Document` ; puis `scripts/backup_db.sh`, `Dockerfile`,
+`budget/`, `services/`, `admin.py` et le modèle `Document` ; puis `scripts/backup_db.sh`, `Dockerfile`,
 `docker-compose.yml`. Ne jamais présenter un élément comme existant avant de l'avoir vérifié.
 
 | Chemin | Rôle |
@@ -133,8 +133,8 @@ Seuls les éléments du tableau existent. Structure cible restante (spec section
 | `config/urls.py` | `/` redirige vers `/admin/` ; `/admin/` |
 | `config/wsgi.py` | Point d'entrée Gunicorn (production) |
 | `accounts/` | `User(AbstractUser)` vide (migration `0001_initial`) ; admin Unfold de `User` et `Group` ; 2 tests |
-| `budget/models.py` | Modèles de référence : `HouseholdMember` (`user` en `PROTECT`), `ExpenseCategory`, `IncomeType`, `BankAccount` (`AccountType` en `TextChoices`, sans solde), `RecurringExpense` (validateurs + contraintes `CHECK`) ; migration `0001_initial` |
-| `budget/tests/` | `test_database.py` (clés étrangères actives), `test_reference_models.py` (`__str__`, validations, contraintes en base) |
+| `budget/models.py` | Modèles de référence : `HouseholdMember` (`user` en `PROTECT`), `ExpenseCategory`, `IncomeType`, `BankAccount` (`AccountType` en `TextChoices`, sans solde), `RecurringExpense` (validateurs + contraintes `CHECK`) ; migration `0001_initial`. Grand livre : `TransactionType` (au niveau du module), `TransactionQuerySet`, `Transaction` (immuable, `full_clean()` à l'insertion, signes en `CHECK`), `TransactionMember` (liaison M2M explicite, écrite une fois) ; `validate_period` réutilisable ; messages d'erreur en constantes `*_MESSAGE` ; migration `0002_transaction_ledger` |
+| `budget/tests/` | `factories.py` (`make_member`, `make_account`, `make_transaction`), `test_database.py` (clés étrangères actives), `test_reference_models.py` (`__str__`, validations, contraintes en base), `test_transaction_immutability.py` (axe 1, y compris les membres), `test_transaction_model.py` (période, signes, contre-passation) |
 | `db.sqlite3` (+ `-wal`, `-shm`), `media/` | Base et fichiers de développement, ignorés par Git |
 
 ## Ordre de développement
@@ -218,6 +218,12 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - **`IntegrityError` / `ProtectedError` attendue dans un `TestCase`** : l'entourer de
   `transaction.atomic()` (`with self.assertRaises(...), transaction.atomic():`), sinon la
   transaction du test est cassée et toute requête suivante lève `TransactionManagementError`.
+- **Exception dans `bulk_update()` ou le manager M2M (`add`, `remove`, `set`, `clear`)** : ces
+  méthodes ouvrent un `atomic(savepoint=False)` ; même une `ValidationError` levée dedans casse
+  la transaction du `TestCase`. Entourer l'appel de `transaction.atomic()` dans le test.
+- **Écrire les membres d'une transaction** : un seul `tx.members.set([...])` juste après sa
+  création ; tout second ajout est refusé (`TransactionMember`). Un `ModelAdmin` ne peut pas
+  lister `members` dans `fields` (`admin.E013`) : passer par un champ de formulaire.
 - **`createsuperuser` est interactif** : Claude ne peut pas le lancer ; l'auteur le tape
   avec `! poetry run python manage.py createsuperuser`.
 

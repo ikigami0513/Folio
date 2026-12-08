@@ -30,15 +30,15 @@ la suite de tests est verte. Hors-périmètre : `docs/SPEC.md` section 7.
 
 ### 3. Grand livre `Transaction`
 
-- [ ] Modèle `Transaction` avec tous les champs de la spec 3.5, `period` et `transfer_group_id` indexés
-- [ ] Décision prise sur `recurring_expense` `SET_NULL` → `PROTECT` (point ouvert n° 3)
-- [ ] `period` remplie depuis `date` si vide ; format `YYYY-MM` validé
-- [ ] Validation des signes par type (`INCOME > 0`, `EXPENSE_* < 0`, `INTERNAL_TRANSFER ≠ 0`, `REVERSAL` = opposé exact, même compte, même période que la transaction annulée)
-- [ ] `save()` sur une transaction existante et `delete()` lèvent `ValidationError`
-- [ ] `TransactionQuerySet` : `.update()` et `.delete()` en masse lèvent `ValidationError`
-- [ ] Décision prise et appliquée sur la protection de `members` après création (point ouvert n° 4)
-- [ ] Migration initiale créée et appliquée ; `makemigrations --check --dry-run` ne signale rien
-- [ ] Tests axe 1 (immutabilité) : `save()` en mise à jour, `delete()`, `QuerySet.update()`, `QuerySet.delete()` échouent tous, et la ligne en base est inchangée
+- [x] Modèle `Transaction` avec tous les champs de la spec 3.5, `period` et `transfer_group_id` indexés
+- [x] Décision prise sur `recurring_expense` `SET_NULL` → `PROTECT` (point ouvert n° 3)
+- [x] `period` remplie depuis `date` si vide ; format `YYYY-MM` validé
+- [x] Validation des signes par type (`INCOME > 0`, `EXPENSE_* < 0`, `INTERNAL_TRANSFER ≠ 0`, `REVERSAL` = opposé exact, même compte, même période que la transaction annulée)
+- [x] `save()` sur une transaction existante et `delete()` lèvent `ValidationError`
+- [x] `TransactionQuerySet` : `.update()` et `.delete()` en masse lèvent `ValidationError`
+- [x] Décision prise et appliquée sur `members` après création et sur la suppression d'un `HouseholdMember` (point ouvert n° 4) : table de liaison `TransactionMember` explicite, écrite une seule fois, clés en `PROTECT`
+- [x] Migration initiale créée et appliquée ; `makemigrations --check --dry-run` ne signale rien
+- [x] Tests axe 1 (immutabilité) : `save()` en mise à jour, `delete()`, `QuerySet.update()`, `QuerySet.delete()` échouent tous, et la ligne en base est inchangée
 
 ### 4. `Document`
 

@@ -31,14 +31,14 @@ Créer une application web **auto-hébergée** (serveur personnel Linux / Docker
 
 ---
 
-## 3. Modèle de Données (App `budget` — 7 tables)
+## 3. Modèle de Données (App `budget` — 8 tables)
 
 *(Le modèle utilisateur `accounts.User` vit dans une app séparée, hors de ces 7 tables : voir section 2.)*
 
 ### 3.1 `HouseholdMember`
 Profil léger rattaché obligatoirement à un utilisateur Django (pas de champ `name` : l'affichage utilise `user.first_name` ou `user.username`).
 * `user` (`OneToOneField(settings.AUTH_USER_MODEL)`, on_delete=`PROTECT` — un utilisateur lié à un membre ne peut pas être supprimé)
-* `is_active` (`BooleanField`, default=`True` — un membre qui quitte le foyer est désactivé, jamais supprimé)
+* `is_active` (`BooleanField`, default=`True` — un membre qui quitte le foyer est désactivé, jamais supprimé ; la suppression d'un membre cité dans une transaction est de toute façon refusée, voir `TransactionMember` en 3.5)
 * `__str__()` : retourne `self.user.first_name or self.user.username`.
 
 ### 3.2 `ExpenseCategory` & `IncomeType`
@@ -85,8 +85,8 @@ Journal unique de tous les mouvements réels sur les comptes.
 * `account` (`ForeignKey(BankAccount)`, on_delete=`PROTECT`, related_name=`"transactions"`)
 * `category` (`ForeignKey(ExpenseCategory)`, null=`True`, blank=`True`, on_delete=`PROTECT`)
 * `income_type` (`ForeignKey(IncomeType)`, null=`True`, blank=`True`, on_delete=`PROTECT`)
-* `members` (`ManyToManyField(HouseholdMember)`, blank=`True`)
-* `recurring_expense` (`ForeignKey(RecurringExpense)`, null=`True`, blank=`True`, on_delete=`SET_NULL`)
+* `members` (`ManyToManyField(HouseholdMember)`, blank=`True`, `through="TransactionMember"` — table de liaison explicite, voir plus bas)
+* `recurring_expense` (`ForeignKey(RecurringExpense)`, null=`True`, blank=`True`, on_delete=`PROTECT` — une charge déjà pointée se retire par `is_active=False` ou `end_date`)
 * `transfer_group_id` (`UUIDField`, null=`True`, blank=`True`, db_index=`True` — identique sur les deux jambes d'un virement interne)
 * `reversed_transaction` (`OneToOneField("self")`, null=`True`, blank=`True`, on_delete=`PROTECT`, related_name=`"reversal"`)
 * `notes` (`TextField`, blank=`True`)
@@ -94,8 +94,10 @@ Journal unique de tous les mouvements réels sur les comptes.
 
 #### Contraintes strictes sur `Transaction`
 1. **Immutabilité totale** :
-   * Interdire toute modification (`save()` lève `ValidationError` si `self.pk` existe déjà en base) et toute suppression (`delete()` lève `ValidationError`).
-   * Surcharger un `TransactionQuerySet` custom pour bloquer également `.update()` et `.delete()` en masse.
+   * Interdire toute modification (`save()` lève `ValidationError` si l'instance est déjà enregistrée, `_state.adding` faux) et toute suppression (`delete()` lève `ValidationError`). À l'insertion, `save()` appelle `full_clean()` (donc `objects.create()` est validé) et force un `INSERT` (`force_insert=True`), pour qu'une instance portant la clé d'une ligne existante ne puisse pas l'écraser.
+   * Surcharger un `TransactionQuerySet` custom pour bloquer également `.update()` et `.delete()` en masse (ce qui couvre `bulk_update()`), ainsi que `bulk_create()`, qui contourne `save()` et donc la validation. Ce QuerySet sert aussi de manager de base (`Meta.base_manager_name = "objects"`).
+   * Toutes les clés étrangères depuis ou vers `Transaction` sont en `PROTECT` : `CASCADE` et `SET_NULL` sont appliqués par Django en SQL direct, hors de tout QuerySet.
+   * **Membres (`TransactionMember`)** : table de liaison explicite de `members`, clés `transaction` et `member` en `PROTECT`, couple unique. Ses lignes ne sont ni modifiées ni supprimées (son QuerySet bloque `update()` / `delete()`, donc `.remove()`, `.clear()` et `.set()` avec retrait). Les membres d'une transaction s'écrivent **une seule fois, en un seul appel** (`members.set([...])` à la création) : un ajout est refusé si la transaction a déjà des membres. Faille acceptée : une transaction créée sans membre peut en recevoir une fois plus tard (aucun écran ne le permet).
    * Dans Django Admin : `has_change_permission()` et `has_delete_permission()` retournent `False`.
 2. **Correction par contre-passation (`reverse_transaction`)** :
    * Une transaction déjà annulée (`hasattr(tx, "reversal")`) ou de type `REVERSAL` ne peut pas être annulée une seconde fois.
@@ -105,7 +107,8 @@ Journal unique de tous les mouvements réels sur les comptes.
    * `EXPENSE_FIXED` & `EXPENSE_VARIABLE` : `amount < 0`.
    * `OPENING_BALANCE` : n'importe quelle valeur `Decimal` (`< 0`, `== 0`, `> 0`) ; au maximum un `OPENING_BALANCE` non annulé par compte.
    * `INTERNAL_TRANSFER` : `amount != 0` ; créé exclusivement via `create_internal_transfer(source_account, destination_account, amount, date, label, ...)` qui insère `-abs(amount)` sur `source_account` et `+abs(amount)` sur `destination_account` avec le même `transfer_group_id`.
-   * `REVERSAL` : `reversed_transaction` obligatoire, même `account`, même `period`, `amount == -reversed_transaction.amount`.
+   * `REVERSAL` : `reversed_transaction` obligatoire, même `account`, même `period`, `amount == -reversed_transaction.amount` ; `reversed_transaction` interdit sur tout autre type.
+   * Les règles qui ne portent que sur la ligne (signes par type, présence de `reversed_transaction`) sont des contraintes `CHECK` en base, avec leur message en français (évaluées aussi par `full_clean()`) ; celles qui comparent la contre-passation à la transaction annulée sont dans `clean()`. `period` vide est déduite de `date` dans `clean()` ; son format est validé (`validate_period`).
 4. **Unicité du pointage des charges fixes** :
    * Impossible de pointer deux fois la même `RecurringExpense` sur la même `period` tant que la transaction existante n'a pas été annulée par un `REVERSAL`.
 
@@ -274,18 +277,8 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 
 1. ~~Version de Python / Django~~ : tranché le 2026-12-08 (voir le journal).
 2. ~~Modèle utilisateur personnalisé~~ : tranché le 2026-12-08 (voir le journal).
-3. **`Transaction.recurring_expense` en `SET_NULL`** : la suppression d'une `RecurringExpense`
-   modifierait des lignes du grand livre par un `UPDATE` interne de Django, qui contourne le
-   `TransactionQuerySet`. Proposition : `PROTECT` (on retire une charge avec `is_active=False`
-   ou `end_date`).
-4. **`Transaction.members` (M2M)** : les lignes de la table de liaison peuvent changer après
-   création (`.members.set()`, suppression d'un `HouseholdMember` en `CASCADE` depuis son
-   `User`). Proposition : bloquer `m2m_changed` sur une transaction déjà créée au-delà de
-   l'insertion initiale, et désactiver plutôt que supprimer un membre ou un utilisateur.
-   *Tranché en partie le 2026-12-08* : `HouseholdMember.user` est en `PROTECT` (voir le
-   journal). Restent à traiter à l'étape 3 : `.members.set()` après création, et la
-   suppression directe d'un `HouseholdMember`, qui efface les lignes de liaison M2M quel
-   que soit `on_delete`.
+3. ~~`Transaction.recurring_expense` en `SET_NULL`~~ : tranché le 2026-12-08 (voir le journal).
+4. ~~`Transaction.members` (M2M)~~ : tranché le 2026-12-08 (voir le journal).
 5. **Solde progressif et filtres** : une window function est calculée **après** le `WHERE` ;
    filtrer la liste par `period` fausserait le « Solde après opération ». Proposition : une
    sous-requête corrélée (`Subquery` / `OuterRef`) sur tout le compte, insensible aux filtres.
@@ -304,3 +297,6 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 | 2026-12-08 | **Modèle utilisateur personnalisé vide** `accounts.User(AbstractUser)` créé dès le départ, avant la première migration (sections 2 et 3 modifiées) | Quasi gratuit au départ, très coûteux à introduire sur une base existante |
 | 2026-12-08 | **`HouseholdMember.user` en `PROTECT`** au lieu de `CASCADE` (section 3.1 modifiée, point ouvert n° 4 tranché en partie) | Supprimer un utilisateur ne doit jamais supprimer son profil, ni modifier les transactions qui le référencent ; un membre qui part est désactivé (`is_active=False`) |
 | 2026-12-08 | Règles de `RecurringExpense` doublées par des **contraintes `CHECK`** en base (section 3.4 complétée) | `objects.create()` n'appelle pas `full_clean()` : sans contrainte, une charge invalide pourrait entrer en base hors de l'admin |
+| 2026-12-08 | **`Transaction.recurring_expense` en `PROTECT`** au lieu de `SET_NULL` (section 3.5 modifiée, point ouvert n° 3 tranché ; texte du point condensé en un renvoi au journal) | `SET_NULL` est appliqué par un `UPDATE` SQL direct qui contourne le `TransactionQuerySet` et ferait perdre leur charge aux pointages passés ; une charge pointée se retire par `is_active=False` ou `end_date` |
+| 2026-12-08 | **Table de liaison explicite `TransactionMember`** pour `Transaction.members` : clés en `PROTECT`, lignes jamais modifiées ni supprimées, membres écrits une seule fois à la création (sections 3, 3.1 et 3.5 modifiées : 8 tables ; point ouvert n° 4 tranché ; texte du point condensé en un renvoi au journal) | Avec la table automatique, supprimer un `HouseholdMember` efface ses liens sans signal `m2m_changed` ; une table explicite règle la suppression (`PROTECT`) et les modifications (QuerySet gardé) avec les mêmes outils que `Transaction`. Contrepartie : `members` ne peut pas figurer dans `fields` d'un `ModelAdmin` (`admin.E013`), le formulaire d'ajout de `TransactionAdmin` utilisera un champ de formulaire |
+| 2026-12-08 | Immutabilité de `Transaction` précisée (section 3.5, contraintes 1 et 3) : `full_clean()` et `INSERT` forcé dans `save()`, `bulk_create()` bloqué, QuerySet gardé aussi comme manager de base, règles de signe en contraintes `CHECK` | Aucune écriture non validée ni aucun contournement du grand livre, par aucun chemin ; une même règle `CHECK` protège la base et donne le message français de `full_clean()` |

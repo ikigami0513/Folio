@@ -6,7 +6,6 @@ the admin runs) and the database CHECK constraint (what guards ``objects.create(
 from datetime import date
 from decimal import Decimal
 
-from django.contrib.auth import get_user_model
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
@@ -19,25 +18,7 @@ from budget.models import (
     IncomeType,
     RecurringExpense,
 )
-
-User = get_user_model()
-
-
-def make_member(username: str, first_name: str = "") -> HouseholdMember:
-    """Create a fictitious user and its household profile."""
-    user = User.objects.create_user(username=username, first_name=first_name)
-    return HouseholdMember.objects.create(user=user)
-
-
-def make_account(**overrides: object) -> BankAccount:
-    """Create a fictitious bank account."""
-    fields: dict[str, object] = {
-        "bank_name": "Banque Fictive",
-        "name": "Compte Test",
-        "account_type": BankAccount.AccountType.CHECKING,
-    }
-    fields.update(overrides)
-    return BankAccount.objects.create(**fields)
+from budget.tests.factories import make_account, make_member
 
 
 class HouseholdMemberTests(TestCase):
