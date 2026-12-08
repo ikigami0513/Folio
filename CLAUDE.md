@@ -124,8 +124,8 @@ Une seule base, un seul `media/`, interface unique : l'admin Django Unfold (`/ad
 
 ## Carte du code
 
-Seuls les éléments du tableau existent. Structure cible restante : l'app `documents/`
-(`models.py`, `services/exports.py`, `admin.py`, `tests/`) ; dans `budget/`, `services/` et
+Seuls les éléments du tableau existent. Structure cible restante : dans `documents/`,
+`services/exports.py` et `admin.py` ; dans `budget/`, `services/` et
 `admin.py` ; puis `scripts/backup_db.sh`, `Dockerfile`, `docker-compose.yml`. `inventory/` et
 `projects/` ne sont pas à créer avant la fin de la V1. Ne jamais présenter un élément comme
 existant avant de l'avoir vérifié.
@@ -137,8 +137,11 @@ existant avant de l'avoir vérifié.
 | `config/settings.py` | Réglages lus depuis l'environnement (`django-environ`), SQLite WAL + `transaction_mode = "IMMEDIATE"`, `AUTH_USER_MODEL`, `fr-fr` / `Europe/Paris`, `LOGGING`, `UNFOLD` |
 | `config/urls.py` | `/` redirige vers `/admin/` ; `/admin/` |
 | `config/wsgi.py` | Point d'entrée Gunicorn (production) |
-| `accounts/` | `User(AbstractUser)` vide (migration `0001_initial`) ; admin Unfold de `User` et `Group` ; 2 tests |
-| `budget/models.py` | Modèles de référence : `HouseholdMember` (`user` en `PROTECT`), `ExpenseCategory`, `IncomeType`, `BankAccount` (`AccountType` en `TextChoices`, sans solde), `RecurringExpense` (validateurs + contraintes `CHECK`) ; migration `0001_initial`. Grand livre : `TransactionType` (au niveau du module), `TransactionQuerySet`, `Transaction` (immuable, `full_clean()` à l'insertion, signes en `CHECK`), `TransactionMember` (liaison M2M explicite, écrite une fois) ; `validate_period` réutilisable ; messages d'erreur en constantes `*_MESSAGE` ; migration `0002_transaction_ledger` |
+| `common/` | Paquet Python sans modèle, **hors `INSTALLED_APPS`** : `validators.py` (`validate_period`, `PERIOD_FORMAT_MESSAGE`), partagé par toutes les apps |
+| `accounts/` | `User(AbstractUser)` sans champ ajouté, `__str__` = `first_name or username` (migration `0001_initial`) ; admin Unfold de `User` et `Group` ; 4 tests |
+| `documents/models.py` | `ALLOWED_EXTENSIONS` (sans `svg`), `document_upload_path` (nom d'origine abandonné, extension en minuscules, période revalidée), `DocumentTag`, `Document` (`uploaded_by` en `PROTECT`) ; migration `0001_initial` |
+| `documents/tests/` | `base.py` (`TemporaryMediaTestCase` : `MEDIA_ROOT` temporaire, réutilisable par `budget`), `factories.py` (`upload`, `make_document`), `test_models.py` (chemins, extensions, période, étiquettes, `PROTECT`) |
+| `budget/models.py` | Modèles de référence : `HouseholdMember` (`user` en `PROTECT`), `ExpenseCategory`, `IncomeType`, `BankAccount` (`AccountType` en `TextChoices`, sans solde), `RecurringExpense` (validateurs + contraintes `CHECK`) ; migration `0001_initial`. Grand livre : `TransactionType` (au niveau du module), `TransactionQuerySet`, `Transaction` (immuable, `full_clean()` à l'insertion, signes en `CHECK`), `TransactionMember` (liaison M2M explicite, écrite une fois) ; messages d'erreur en constantes `*_MESSAGE` ; migration `0002_transaction_ledger` |
 | `budget/tests/` | `factories.py` (`make_member`, `make_account`, `make_transaction`), `test_database.py` (clés étrangères actives), `test_reference_models.py` (`__str__`, validations, contraintes en base), `test_transaction_immutability.py` (axe 1, y compris les membres), `test_transaction_model.py` (période, signes, contre-passation) |
 | `db.sqlite3` (+ `-wal`, `-shm`), `media/` | Base et fichiers de développement, ignorés par Git |
 
@@ -160,6 +163,10 @@ notés ici que les points d'implémentation transverses :
   n'importe jamais une app de même niveau ou de niveau supérieur (`documents` ne connaît pas
   `budget` ; `budget` et `inventory` ne s'importent pas). Vérifier par grep des imports
   avant d'en ajouter un.
+- **`common/`** est sous toutes les apps dans le graphe : importable par chacune, il
+  n'importe jamais une app et ne contient ni modèle ni migration. Un validateur partagé y
+  garde exactement sa valeur (expression, message) : une migration sérialise un
+  `RegexValidator` par valeur, pas par chemin d'import.
 - **Aucune écriture sur le modèle d'une autre app** (`.save()`, `.update()`, `.delete()`,
   `objects.create()`) : passer par une fonction publique de `<app>/services/`, dans
   `transaction.atomic()`.
@@ -169,7 +176,7 @@ notés ici que les points d'implémentation transverses :
 - **Fichiers** : chaque app écrit dans son sous-dossier de `MEDIA_ROOT` (`documents/...`,
   `inventory/...`).
 
-- **Modèle utilisateur personnalisé** : `accounts.User(AbstractUser)` vide, et
+- **Modèle utilisateur personnalisé** : `accounts.User(AbstractUser)` sans champ ajouté, et
   `AUTH_USER_MODEL = "accounts.User"` déclaré **avant la toute première migration** (en
   changer après coup sur une base existante est très coûteux). Aucune donnée métier dans
   `User` : elles vont dans `budget.HouseholdMember`. Toujours référencer l'utilisateur par
@@ -245,6 +252,16 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - **Écrire les membres d'une transaction** : un seul `tx.members.set([...])` juste après sa
   création ; tout second ajout est refusé (`TransactionMember`). Un `ModelAdmin` ne peut pas
   lister `members` dans `fields` (`admin.E013`) : passer par un champ de formulaire.
+- **`upload_to` d'un `FileField`** est référencé par les migrations par son chemin d'import
+  (`documents.models.document_upload_path`) : ne jamais renommer ni déplacer la fonction.
+- **Exception levée pendant un `save()`** (par exemple depuis `upload_to`) dans un `TestCase` :
+  `save_base()` marque la transaction englobante à annuler (`mark_for_rollback_on_error`) ;
+  entourer l'appel de `transaction.atomic()` dans le test.
+- **Tests qui déposent des fichiers** : hériter de `documents.tests.base.TemporaryMediaTestCase`,
+  sinon les fichiers fictifs restent dans le vrai `media/` (le disque n'est pas annulé avec la
+  base).
+- **`migrate` est bloqué par le filtre de permissions** de Claude Code : l'auteur le tape avec
+  `! poetry run python manage.py migrate`.
 - **`createsuperuser` est interactif** : Claude ne peut pas le lancer ; l'auteur le tape
   avec `! poetry run python manage.py createsuperuser`.
 

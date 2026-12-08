@@ -45,12 +45,12 @@ section 7.
 
 ### 4. App `documents` et liaison à `budget`
 
-- [ ] Validateur de période déplacé dans `common/validators.py` ; `makemigrations --check --dry-run` ne signale rien
-- [ ] `accounts.User.__str__` renvoie le prénom ou, à défaut, l'identifiant
-- [ ] App `documents` créée, après `accounts` et avant `budget` dans `INSTALLED_APPS`, sans aucun import de `budget`
-- [ ] `DocumentTag` (`name` et `slug` uniques) et `Document` (ni type ni clé vers une app métier) ; libellés en français
-- [ ] `document_upload_path` : `documents/<YYYY>/<MM>/<uuid8><ext>` avec période, `documents/general/<uuid8><ext>` sans
-- [ ] Extensions limitées à la liste de `docs/ARCHITECTURE_MASTER.md` 5.1 (sans `svg`) ; période validée au format `AAAA-MM`
+- [x] Validateur de période déplacé dans `common/validators.py` ; `makemigrations --check --dry-run` ne signale rien
+- [x] `accounts.User.__str__` renvoie le prénom ou, à défaut, l'identifiant
+- [x] App `documents` créée, après `accounts` et avant `budget` dans `INSTALLED_APPS`, sans aucun import de `budget`
+- [x] `DocumentTag` (`name` et `slug` uniques) et `Document` (ni type ni clé vers une app métier) ; libellés en français
+- [x] `document_upload_path` : `documents/<YYYY>/<MM>/<uuid8><ext>` avec période, `documents/general/<uuid8><ext>` sans
+- [x] Extensions limitées à la liste de `docs/ARCHITECTURE_MASTER.md` 5.1 (sans `svg`) ; période validée au format `AAAA-MM`
 - [ ] Service `create_document` (validation complète, étiquettes)
 - [ ] Service `build_documents_zip` : `<période ou general>/<nom nettoyé><ext>`, collisions suffixées `_2`, `_3`
 - [ ] `DocumentAdmin` (recherche, filtres, `uploaded_by` automatique, action « Télécharger l'archive ZIP ») et `DocumentTagAdmin` (slug pré-rempli)

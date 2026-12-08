@@ -8,4 +8,8 @@ from django.contrib.auth.models import AbstractUser
 
 
 class User(AbstractUser):
-    """Folio login account; intentionally identical to Django's default user."""
+    """Folio login account; adds only a friendlier display name to Django's user."""
+
+    def __str__(self) -> str:
+        # first_name is "" (never None) when unset, so "or" falls back cleanly.
+        return self.first_name or self.username

@@ -15,7 +15,6 @@ from django.test import TestCase
 from budget.models import (
     EXPENSE_NOT_NEGATIVE_MESSAGE,
     INCOME_NOT_POSITIVE_MESSAGE,
-    PERIOD_FORMAT_MESSAGE,
     REVERSAL_ACCOUNT_MESSAGE,
     REVERSAL_AMOUNT_MESSAGE,
     REVERSAL_PERIOD_MESSAGE,
@@ -27,6 +26,7 @@ from budget.models import (
     TransactionType,
 )
 from budget.tests.factories import make_account, make_transaction
+from common.validators import PERIOD_FORMAT_MESSAGE
 
 
 class LedgerTestCase(TestCase):

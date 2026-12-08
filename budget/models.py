@@ -13,19 +13,16 @@ from typing import Any
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import (
-    MaxValueValidator,
-    MinValueValidator,
-    RegexValidator,
-)
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import F, Q
+
+from common.validators import validate_period
 
 AMOUNT_NOT_POSITIVE_MESSAGE = "Le montant doit être strictement positif."
 DAY_OF_MONTH_RANGE_MESSAGE = "Le jour de prélèvement doit être compris entre 1 et 31."
 DATE_ORDER_MESSAGE = "La date de début doit être antérieure ou égale à la date de fin."
 
-PERIOD_FORMAT_MESSAGE = "La période doit être au format AAAA-MM (ex. 2026-12)."
 TRANSACTION_IMMUTABLE_MESSAGE = (
     "Une transaction enregistrée ne peut être ni modifiée ni supprimée : "
     "corrigez-la par une contre-passation."
@@ -57,12 +54,6 @@ REVERSAL_AMOUNT_MESSAGE = (
     "transaction annulée."
 )
 
-# Anchored with \Z, not $: in Python regexes "$" also matches before a final newline.
-validate_period = RegexValidator(
-    regex=r"^\d{4}-(0[1-9]|1[0-2])\Z", message=PERIOD_FORMAT_MESSAGE
-)
-
-
 class HouseholdMember(models.Model):
     """A person of the household, linked to exactly one login account.
 
@@ -88,7 +79,7 @@ class HouseholdMember(models.Model):
         ordering = ["user__first_name", "user__username"]
 
     def __str__(self) -> str:
-        return self.user.first_name or self.user.username
+        return str(self.user)
 
 
 class ExpenseCategory(models.Model):

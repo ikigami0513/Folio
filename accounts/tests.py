@@ -13,3 +13,11 @@ class UserModelTests(TestCase):
         user = User.objects.create_superuser("admin", "admin@example.test", "unused-pw-123")
         self.assertTrue(user.is_superuser)
         self.assertTrue(user.is_staff)
+
+    def test_str_uses_first_name(self) -> None:
+        user = User.objects.create_user(username="alice", first_name="Alice")
+        self.assertEqual(str(user), "Alice")
+
+    def test_str_falls_back_to_username(self) -> None:
+        user = User.objects.create_user(username="bob")
+        self.assertEqual(str(user), "bob")

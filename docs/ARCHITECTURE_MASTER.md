@@ -137,6 +137,10 @@ spécifique à un métier**.
   * Si `period` est vide (document intemporel comme un bail, un contrat ou un plan) :
     `documents/general/<uuid8><ext>`.
   * Le chemin est fixé au dépôt : modifier `period` ensuite ne déplace pas le fichier.
+  * Le nom d'origine du fichier est abandonné (il peut contenir des données personnelles ou
+    des caractères gênants ; `title` décrit le fichier) et l'extension est mise en minuscules.
+  * `document_upload_path` revalide elle-même `period` (`validate_period`) avant d'en faire
+    un nom de dossier : `objects.create()` ne lance pas les validateurs de champ.
 * **Fichiers orphelins acceptés en V1** : supprimer un `Document`, ou remplacer son fichier,
   laisse l'ancien fichier sur le disque (Django ne supprime jamais un fichier de lui-même).
   Aucun nettoyage automatique.
@@ -478,3 +482,4 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-08 | **`validate_period` déplacé dans `common/validators.py`** (paquet sans modèle), importé par `documents` et `budget` (section 5.1) | `documents` ne peut pas importer `budget` ; aucune migration, Django sérialisant le validateur par sa valeur |
 | 2026-12-08 | **Fichiers orphelins acceptés en V1** (section 5.1) | Simplicité ; volume négligeable pour un foyer |
 | 2026-12-08 | Section 10 (points ouverts) condensée en un renvoi au journal | Les quatre points sont tranchés |
+| 2026-12-08 | `document_upload_path` précisé (section 5.1) : nom d'origine abandonné, extension en minuscules, `period` revalidée avant de former le chemin | Le nom d'origine peut contenir des données personnelles ; une période non validée (insertion par `objects.create()`) ne doit jamais devenir un nom de dossier |
