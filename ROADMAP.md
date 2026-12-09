@@ -54,11 +54,11 @@ section 7.
 - [x] Service `create_document` (validation complète, étiquettes)
 - [x] Service `build_documents_zip` : `<période ou general>/<nom nettoyé><ext>`, collisions suffixées `_2`, `_3`
 - [x] `DocumentAdmin` (recherche, filtres, `uploaded_by` automatique, action « Télécharger l'archive ZIP ») et `DocumentTagAdmin` (slug pré-rempli)
-- [ ] Champs `documents` sur `HouseholdMember`, `BankAccount` et `Transaction` (table `TransactionDocument` : liens jamais retirés, document rattaché non supprimable)
-- [ ] Service `attach_documents` : rattachement a posteriori, ligne `Transaction` inchangée
-- [ ] Migrations créées et appliquées ; `makemigrations --check --dry-run` ne signale rien
+- [x] Champs `documents` sur `HouseholdMember`, `BankAccount` et `Transaction` (table `TransactionDocument` : liens jamais retirés, document rattaché non supprimable)
+- [x] Service `attach_documents` : rattachement a posteriori, ligne `Transaction` inchangée
+- [x] Migrations créées et appliquées ; `makemigrations --check --dry-run` ne signale rien
 - [x] Tests `documents/tests/` (`MEDIA_ROOT` temporaire) : chemins, extension refusée, période invalide, étiquettes, ZIP avec collisions, admin (`uploaded_by`, action ZIP)
-- [ ] Tests axe 6 : rattachement sans modification de la transaction ; retrait de lien et suppression d'un document rattaché refusés
+- [x] Tests axe 6 : rattachement sans modification de la transaction ; retrait de lien et suppression d'un document rattaché refusés
 
 ### 5. Services : transactions (`budget/services/transactions.py`)
 

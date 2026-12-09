@@ -1,5 +1,5 @@
 """Household ledger: reference data (members, categories, accounts, fixed charges)
-and the append-only ``Transaction`` ledger with its member links.
+and the append-only ``Transaction`` ledger with its member and document links.
 
 No model stores a balance: money only moves through ``Transaction``, so every
 balance is computed from the ledger.
@@ -33,6 +33,10 @@ TRANSACTION_BULK_CREATE_MESSAGE = (
 TRANSACTION_MEMBERS_LOCKED_MESSAGE = (
     "Les membres d'une transaction sont fixés en une seule fois, à sa création, "
     "et ne peuvent plus changer ensuite."
+)
+TRANSACTION_DOCUMENTS_LOCKED_MESSAGE = (
+    "Un justificatif rattaché à une transaction ne peut plus en être détaché ; "
+    "un rattachement erroné reste visible."
 )
 INCOME_NOT_POSITIVE_MESSAGE = "Un revenu doit avoir un montant strictement positif."
 EXPENSE_NOT_NEGATIVE_MESSAGE = "Une dépense doit avoir un montant strictement négatif."
@@ -72,6 +76,13 @@ class HouseholdMember(models.Model):
         verbose_name="utilisateur",
     )
     is_active = models.BooleanField("actif", default=True)
+    documents = models.ManyToManyField(
+        "documents.Document",
+        blank=True,
+        related_name="household_members",
+        verbose_name="documents",
+        help_text="Fiches de paie, avis d'imposition, contrats…",
+    )
 
     class Meta:
         verbose_name = "membre du foyer"
@@ -132,6 +143,13 @@ class BankAccount(models.Model):
     )
     owners = models.ManyToManyField(
         HouseholdMember, related_name="bank_accounts", verbose_name="titulaires"
+    )
+    documents = models.ManyToManyField(
+        "documents.Document",
+        blank=True,
+        related_name="bank_accounts",
+        verbose_name="documents",
+        help_text="Relevés, RIB, attestations d'épargne…",
     )
     is_active = models.BooleanField("actif", default=True)
 
@@ -265,9 +283,9 @@ class Transaction(models.Model):
     The ledger is append-only. A row is fully validated when inserted (``save()``
     runs ``full_clean()``, so ``objects.create()`` is checked too) and can never
     be changed or deleted afterwards, by any path: instance methods, querysets
-    (``TransactionQuerySet``, also the base manager), member links
-    (``TransactionMember``), and the ``on_delete`` of every foreign key to or from
-    this table (all ``PROTECT``: Django applies CASCADE / SET_NULL with raw SQL
+    (``TransactionQuerySet``, also the base manager), member and document links
+    (``TransactionMember``, ``TransactionDocument``), and the ``on_delete`` of
+    every foreign key to or from this table (all ``PROTECT``: Django applies CASCADE / SET_NULL with raw SQL
     that no queryset guard would see). A mistake is corrected by a ``REVERSAL``
     row, created by ``reverse_transaction()`` in the services.
 
@@ -351,6 +369,13 @@ class Transaction(models.Model):
         blank=True,
         related_name="reversal",
         verbose_name="transaction annulée",
+    )
+    documents = models.ManyToManyField(
+        "documents.Document",
+        through="TransactionDocument",
+        blank=True,
+        related_name="transactions",
+        verbose_name="justificatifs",
     )
     notes = models.TextField("notes", blank=True)
     created_at = models.DateTimeField("enregistrée le", auto_now_add=True)
@@ -533,3 +558,72 @@ class TransactionMember(models.Model):
 
     def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
         raise ValidationError(TRANSACTION_MEMBERS_LOCKED_MESSAGE)
+
+
+class TransactionDocumentQuerySet(models.QuerySet["TransactionDocument"]):
+    """Queryset of the receipt links: inserted at any time, never updated nor deleted.
+
+    The many-to-many manager deletes links through this queryset (``remove()``,
+    ``clear()``, ``set()`` with a removal), so guarding ``update()`` / ``delete()``
+    guards every path of ``Transaction.documents`` and ``Document.transactions``.
+    Unlike member links, inserts stay open: receipts arrive after the payment.
+    """
+
+    def update(self, **kwargs: Any) -> int:
+        raise ValidationError(TRANSACTION_DOCUMENTS_LOCKED_MESSAGE)
+
+    def delete(self) -> tuple[int, dict[str, int]]:
+        raise ValidationError(TRANSACTION_DOCUMENTS_LOCKED_MESSAGE)
+
+
+class TransactionDocument(models.Model):
+    """Link between a transaction and a receipt of the vault (``Transaction.documents``).
+
+    Explicit instead of the table Django would create. With the automatic table,
+    deleting a ``Document`` silently deletes its links with raw SQL, and
+    ``remove()`` detaches a receipt without a trace. Here both keys are
+    ``PROTECT`` and the queryset is guarded. Accepted consequences: a receipt
+    linked to a transaction can no longer be deleted from the vault, and a wrong
+    link stays visible.
+
+    Only links are written here: attaching a receipt never calls
+    ``Transaction.save()``, so the ledger row is untouched.
+    """
+
+    transaction = models.ForeignKey(
+        Transaction,
+        on_delete=models.PROTECT,
+        related_name="document_links",
+        verbose_name="transaction",
+    )
+    document = models.ForeignKey(
+        "documents.Document",
+        on_delete=models.PROTECT,
+        related_name="transaction_links",
+        verbose_name="justificatif",
+    )
+
+    objects = TransactionDocumentQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "justificatif d'une transaction"
+        verbose_name_plural = "justificatifs des transactions"
+        base_manager_name = "objects"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["transaction", "document"],
+                name="transactiondocument_unique_link",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.transaction} - {self.document}"
+
+    def save(self, **kwargs: Any) -> None:
+        if not self._state.adding:
+            raise ValidationError(TRANSACTION_DOCUMENTS_LOCKED_MESSAGE)
+        kwargs["force_insert"] = True
+        super().save(**kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:
+        raise ValidationError(TRANSACTION_DOCUMENTS_LOCKED_MESSAGE)
