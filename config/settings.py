@@ -49,7 +49,8 @@ WSGI_APPLICATION = "config.wsgi.application"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        # Project templates win over every app's, Unfold's included: admin/index.html.
+        "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -114,6 +115,8 @@ LOGGING = {
 UNFOLD = {
     "SITE_TITLE": "Folio",
     "SITE_HEADER": "Folio",
+    # Import path: Unfold calls it on the admin index with (request, context).
+    "DASHBOARD_CALLBACK": "config.dashboard.dashboard_callback",
     "SIDEBAR": {
         "show_all_applications": False,
         # Import path: Unfold calls it with the request on each page.

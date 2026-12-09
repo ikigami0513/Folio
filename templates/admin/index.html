@@ -1,0 +1,21 @@
+{% extends "admin/base.html" %}
+{% load i18n %}
+{% comment %}
+Admin home page (docs/ARCHITECTURE_MASTER.md section 9). Copy of Unfold's
+admin/index.html; only the content block changes. Each app's part comes from
+config/dashboard.py; without any, Unfold's default dashboard is shown.
+{% endcomment %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+    {% if budget_dashboard %}
+        {% include "budget/dashboard.html" with dashboard=budget_dashboard %}
+    {% else %}
+        {% include "unfold/helpers/dashboard_default.html" %}
+    {% endif %}
+{% endblock %}

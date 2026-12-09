@@ -135,13 +135,13 @@ section 7.
 ### 14. Dashboard (`UNFOLD["DASHBOARD_CALLBACK"]`)
 
 - [x] Menu latéral Unfold : Vue d'ensemble, Finances, Coffre documentaire, Administration (`docs/ARCHITECTURE_MASTER.md` section 9)
-- [ ] Sélecteur de période `?period=YYYY-MM` (mois courant par défaut, valeur invalide ramenée au mois courant)
-- [ ] Bandeau d'alertes listant chaque compte à approvisionner avec solde actuel, reste à prélever et montant à approvisionner
-- [ ] Cartes KPI : revenus, dépenses fixes (payé / reste à payer), dépenses variables, total des liquidités (courant et épargne séparés)
-- [ ] Tableau « État des comptes & Approvisionnement » avec badge OK / à approvisionner et part fixe par membre
-- [ ] Tableau « Charges fixes de la période » avec statut et bouton « Marquer comme payé » (POST protégé CSRF, retour sur la même période)
-- [ ] Tableau « Répartition du foyer » : revenus, prorata (avec « Prorata basé sur AAAA-MM » en cas de repli), part fixe, part variable, reste à vivre
-- [ ] Tests : dashboard en 200 sur base vide et avec données ; le bouton de pointage crée la transaction et refuse le double pointage
+- [x] Sélecteur de période `?period=YYYY-MM` (mois courant par défaut, valeur invalide ramenée au mois courant)
+- [x] Bandeau d'alertes listant chaque compte à approvisionner avec solde actuel, reste à prélever et montant à approvisionner
+- [x] Cartes KPI : revenus, dépenses fixes (payé / reste à payer), dépenses variables, total des liquidités (courant et épargne séparés)
+- [x] Tableau « État des comptes & Approvisionnement » avec badge OK / à approvisionner et part fixe par membre
+- [x] Tableau « Charges fixes de la période » avec statut et bouton « Marquer comme payé » (POST protégé CSRF, retour sur la même période)
+- [x] Tableau « Répartition du foyer » : revenus, prorata (avec « Prorata basé sur AAAA-MM » en cas de repli), part fixe, part variable, reste à vivre
+- [x] Tests : dashboard en 200 sur base vide et avec données ; le bouton de pointage crée la transaction et refuse le double pointage
 
 ### 15. Production, Docker et sauvegarde
 

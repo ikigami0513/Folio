@@ -487,6 +487,10 @@ au stock `inventory` et ressources documentaires via `documents`.
   `get_inventory_dashboard_context(request)` et `get_projects_dashboard_context(request)`
   dans un template organisé en onglets par domaine (**Finances** actif par défaut).
 
+  Callback en place depuis le 2026-12-09 : `config/dashboard.py` (`dashboard_callback`), seul
+  module de `config/` qui importe une app, puisqu'il les assemble. Pas d'onglet tant que
+  `budget` est la seule partie : les onglets arriveront avec `inventory`.
+
 ---
 
 ## 10. Points ouverts (à trancher avant ou pendant le développement de `documents`)
@@ -516,3 +520,4 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-08 | Service **`create_document`** ajouté à la section 5.2 (`documents/services/documents.py`) | Contrat 3.2 : `budget` ne peut pas écrire `Document` lui-même ; `objects.create()` ne lançant pas les validateurs de champ, la validation complète doit précéder l'écriture du fichier |
 | 2026-12-08 | `build_documents_zip` précisé (section 5.2) : `slugify` du titre avec repli `document`, ordre `uploaded_at` puis `pk`, premier suffixe libre, période revalidée, fichier manquant refusé, date de dépôt sur les entrées | Noms sûrs à l'extraction (pas de *zip slip*), export reproductible, dossier de preuve jamais incomplet sans avertissement |
 | 2026-12-08 | `DocumentAdmin` précisé (section 5.3) : déposant fixé à la création seulement et en lecture seule, étiquettes en autocomplétion, action ZIP avec la permission « voir » et erreur affichée en message, pas d'appel à `create_document` | Le déposant est une trace, pas une donnée éditable ; un export ne modifie rien ; le chemin standard de l'admin valide déjà complètement |
+| 2026-12-09 | Dashboard modulaire (section 9) : callback `config/dashboard.py`, onglets reportés à l'arrivée de `inventory` | Un seul onglet n'apporte rien ; le callback les assemblera sans changer la partie `budget` |

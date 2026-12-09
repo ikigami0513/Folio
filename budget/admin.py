@@ -16,12 +16,14 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.urls import URLPattern, path, reverse
-from django.utils.formats import number_format
 from django.utils.html import format_html, format_html_join
+from django.utils.http import urlencode
 from django.utils.safestring import SafeString, mark_safe
+from django.views.decorators.http import require_POST
 from unfold.admin import ModelAdmin
 from unfold.decorators import display
 
+from budget.formatting import euros
 from budget.forms import (
     BankAccountForm,
     InternalTransferForm,
@@ -57,11 +59,6 @@ from budget.services.transactions import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _euros(amount: Decimal) -> str:
-    """Format an amount the French way, with two decimals: ``664,81 €``."""
-    return f"{number_format(amount, decimal_pos=2)} €"
 
 
 @admin.register(HouseholdMember)
@@ -171,7 +168,7 @@ class BankAccountAdmin(ModelAdmin):
     @display(description="Solde actuel")
     def current_balance_display(self, account: BankAccount) -> str:
         """Balance computed from the ledger (no balance is stored)."""
-        return _euros(self._provisioning(account).current_balance)
+        return euros(self._provisioning(account).current_balance)
 
     @display(
         description="Approvisionnement du mois",
@@ -187,7 +184,7 @@ class BankAccountAdmin(ModelAdmin):
             return ""
         status = self._provisioning(account)
         if status.has_warning:
-            return ("warning", f"À approvisionner : {_euros(status.shortfall)}")
+            return ("warning", f"À approvisionner : {euros(status.shortfall)}")
         return ("ok", "OK")
 
 
@@ -262,6 +259,48 @@ class RecurringExpenseAdmin(ModelAdmin):
             self.message_user(
                 request, f"{paid_count} charge(s) pointée(s) pour {period}.", messages.SUCCESS
             )
+
+    def get_urls(self) -> list[URLPattern]:
+        """Add the pay view before the default URLs, whose ``<path:object_id>/`` would catch it."""
+        custom = [
+            path(
+                "<int:object_id>/pay/",
+                self.admin_site.admin_view(require_POST(self.pay_view)),
+                name="budget_recurringexpense_pay",
+            ),
+        ]
+        return [*custom, *super().get_urls()]
+
+    def pay_view(self, request: HttpRequest, object_id: int) -> HttpResponse:
+        """Pay one charge on the period posted by the dashboard, then show that period again.
+
+        POST only (``require_POST``): a GET must never write to the ledger.
+        ``admin_view`` checks the login and the CSRF token. The period is the one
+        displayed on the dashboard; the payment is dated today, so a late payment
+        lands on the month it belongs to. A refusal of the service (already paid,
+        not due, malformed period) is shown as a warning, like the bulk action.
+        """
+        if not self.has_pay_permission(request):
+            raise PermissionDenied
+        charge = get_object_or_404(RecurringExpense, pk=object_id)
+        period = request.POST.get("period", "")
+        try:
+            tx = pay_recurring_expense(charge, period=period or None)
+        except ValidationError as error:
+            logger.warning("Payment of recurring expense %s refused: %s", charge.pk, error.messages)
+            self.message_user(
+                request, f"{charge} : {' '.join(error.messages)}", messages.WARNING
+            )
+        else:
+            self.message_user(
+                request,
+                f"{charge} pointée pour {tx.period} ({euros(-tx.amount)}).",
+                messages.SUCCESS,
+            )
+        dashboard_url = reverse("admin:index")
+        if period:
+            dashboard_url += "?" + urlencode({"period": period})
+        return redirect(dashboard_url)
 
 
 class ReversedFilter(admin.SimpleListFilter):
@@ -498,7 +537,7 @@ class TransactionAdmin(ModelAdmin):
             else:
                 self.message_user(
                     request,
-                    f"Virement de {_euros(data['amount'])} enregistré : "
+                    f"Virement de {euros(data['amount'])} enregistré : "
                     f"{debit.account} → {credit.account}.",
                     messages.SUCCESS,
                 )
@@ -564,12 +603,12 @@ class TransactionAdmin(ModelAdmin):
     @display(description="Montant", ordering="amount")
     def amount_display(self, tx: Transaction) -> str:
         """Signed amount: positive = credit on the account, negative = debit."""
-        return _euros(tx.amount)
+        return euros(tx.amount)
 
     @display(description="Solde après opération")
     def running_balance_display(self, tx: Transaction) -> str:
         """Balance of the account right after this row, whatever the active filters."""
-        return _euros(tx.running_balance)
+        return euros(tx.running_balance)
 
     @display(description="État", label={"reversed": "warning"})
     def status_display(self, tx: Transaction) -> tuple[str, str] | str:

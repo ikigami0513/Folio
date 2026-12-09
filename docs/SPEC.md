@@ -196,16 +196,19 @@ Pour chaque `BankAccount` actif et une `period` donnée (`account_provisioning(a
 
 ### 5.1 Dashboard Principal (`UNFOLD["DASHBOARD_CALLBACK"]`)
 Sélecteur de période (`?period=YYYY-MM`, par défaut le mois en cours) avec 5 blocs lisibles :
+* **Période** : une valeur mal formée est ramenée au mois en cours, avec une mention à l'écran (jamais de page d'erreur : le dashboard est la page d'accueil de l'admin).
+* **Visibilité** : les blocs Finances ne sont montrés qu'aux utilisateurs qui peuvent ouvrir la liste des transactions (permission `view` ou `change`, même règle que le menu latéral) ; le bouton « Marquer comme payé » exige `budget.add_transaction`.
+* **Contexte** : `budget/dashboard.py` (`get_budget_dashboard_context(request)` → `BudgetDashboard` immuable) lit seulement les services ; `config/dashboard.py` l'assemble (`docs/ARCHITECTURE_MASTER.md` section 9).
 1. **Bandeau d'alertes (si `has_warning` sur au moins un compte)** : alerte rouge/orange listant clairement chaque compte insuffisamment approvisionné (ex. *« Banque A - Compte Joint : solde actuel 120,00 €, reste à prélever 784,81 € → 664,81 € à approvisionner »*).
 2. **Cartes KPI du mois** :
    * Revenus de la période
    * Dépenses fixes de la période *(Déjà payé / Reste à payer)*
    * Dépenses variables de la période
-   * Total des liquidités (somme des soldes courants + épargne séparée)
+   * Total des liquidités (somme des soldes courants + épargne séparée) : « courant » = comptes actifs `CHECKING` et `JOINT`, « épargne » = comptes actifs `SAVINGS` et `INVESTMENT`
 3. **Tableau « État des comptes & Approvisionnement »** :
    * Colonnes : Compte, Type, **Solde actuel**, Reste fixe à prélever, **Solde prévisionnel**, **Statut / À approvisionner** (badge OK vert ou Warning rouge), Part fixe par membre.
 4. **Tableau « Charges fixes de la période » (pointage rapide)** :
-   * Liste toutes les `RecurringExpense` actives du mois avec leur statut (`Payé` / `À payer`) et un bouton **« Marquer comme payé »** (POST protégé CSRF qui crée directement la `Transaction(EXPENSE_FIXED)`).
+   * Liste toutes les `RecurringExpense` actives du mois avec leur statut (`Payé` / `À payer`) et un bouton **« Marquer comme payé »** (POST protégé CSRF qui crée directement la `Transaction(EXPENSE_FIXED)`) : page `<id>/pay/` de `RecurringExpenseAdmin` (POST seulement, permission `budget.add_transaction`), `pay_recurring_expense` sur la période affichée, datée du jour, au montant usuel ; refus du service en message d'avertissement ; retour sur le dashboard à la même période.
 5. **Tableau « Répartition du foyer »** :
    * Par membre : Revenus, Prorata % *(avec source si repli sur mois précédent)*, Part fixe, Part variable, Reste à vivre.
 
@@ -317,3 +320,5 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 | 2026-12-09 | **Contre-passation dans `TransactionAdmin` par action en masse seulement** (section 5.2 modifiée : « Action en masse / bouton ligne » devient « Action en masse », le bouton par ligne est abandonné) ; les deux jambes d'un virement cochées ensemble ne sont annulées qu'une fois | Les actions par ligne d'Unfold 0.112 (`actions_row`) sont des liens GET : une écriture dans le grand livre déclenchée par un GET échappe à la protection CSRF et peut partir d'un préchargement ou d'une page tierce |
 | 2026-12-09 | **Service `attach_new_document`** (section 4.6 complétée) : dépôt par `documents.services.create_document` puis `attach_documents` dans un seul `transaction.atomic()`, appelé par la page « + Joindre un justificatif » de `TransactionAdmin` | Deux écritures sur deux apps : elles relèvent des services (`CLAUDE.md`) et ne doivent jamais laisser un document du coffre sans son rattachement |
 | 2026-12-09 | **Page « Nouveau virement interne »** (section 5.2 précisée) : comptes actifs seulement, pas de champ période, erreurs « même compte » et « montant non positif » affichées sous leur champ, permission `budget.add_transaction` exigée | Un compte clos ne reçoit plus de mouvement ; un virement est ignoré par tous les calculs de la période, la date suffit à la classer ; la spec 5.2 ne listait pas de période |
+| 2026-12-09 | **Dashboard, contexte** (section 5.1 précisée) : période mal formée ramenée au mois courant avec mention ; liquidités « courant » = `CHECKING` + `JOINT`, « épargne » = `SAVINGS` + `INVESTMENT`, comptes actifs seulement ; blocs Finances réservés à la permission de voir les transactions, bouton de pointage à `budget.add_transaction` ; contexte construit par `budget/dashboard.py` | La page d'accueil doit toujours s'ouvrir ; un placement reste de l'épargne, non disponible au quotidien ; un compte clos n'a plus de solde ; mêmes règles d'accès que le menu latéral et l'action de pointage de `RecurringExpenseAdmin` |
+| 2026-12-09 | **Bouton « Marquer comme payé »** (section 5.1, bloc 4 précisé) : page POST `<id>/pay/` de `RecurringExpenseAdmin`, période affichée envoyée par un champ caché, paiement daté du jour au montant usuel, redirection vers le dashboard sur la même période | Une seule règle de permission (`has_pay_permission`) pour l'action en masse et le bouton ; POST puis redirection : un rechargement de la page ne renvoie rien, et un GET (lien, préchargement) n'écrit jamais dans le grand livre |

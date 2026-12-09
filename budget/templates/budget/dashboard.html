@@ -1,0 +1,205 @@
+{% load unfold budget_format %}
+{% comment %}
+Finances part of the admin home page (docs/SPEC.md section 5.1).
+Context: "dashboard", a budget.dashboard.BudgetDashboard. Read only.
+{% endcomment %}
+
+<div class="flex flex-col gap-8">
+
+    {# Period selector: GET, so the period stays in the URL (?period=YYYY-MM). #}
+    <div class="flex flex-col gap-4 justify-between md:flex-row md:items-center">
+        <h2 class="font-semibold text-2xl text-important">Finances : {{ dashboard.period }}</h2>
+
+        <form method="get" class="flex flex-row flex-wrap gap-2 items-center">
+            {% with previous_url="?period="|add:dashboard.previous_period next_url="?period="|add:dashboard.next_period %}
+                {% component "unfold/components/button.html" with variant="default" href=previous_url %}
+                    ‹ Mois précédent
+                {% endcomponent %}
+                <input type="month" name="period" value="{{ dashboard.period }}" aria-label="Période"
+                       class="bg-white border border-base-200 font-medium px-3 py-2 rounded-default shadow-xs text-sm dark:bg-base-900 dark:border-base-700 dark:scheme-dark">
+                {% component "unfold/components/button.html" with submit=1 %}
+                    Afficher
+                {% endcomponent %}
+                {% component "unfold/components/button.html" with variant="default" href=next_url %}
+                    Mois suivant ›
+                {% endcomponent %}
+            {% endwith %}
+        </form>
+    </div>
+
+    {% if dashboard.invalid_period %}
+        {% include "unfold/helpers/messages/warning.html" with message="Période invalide : le mois en cours est affiché." %}
+    {% endif %}
+
+    {# 1. Alerts: only when at least one account does not cover its remaining charges. #}
+    {% if dashboard.alerts %}
+        <div class="bg-red-100 px-3 py-2.5 rounded-default text-red-700 dark:bg-red-500/20 dark:text-red-400">
+            <p class="font-semibold mb-1">Comptes à approvisionner</p>
+            {% for status in dashboard.alerts %}
+                <p>{{ status.account }} : solde actuel {{ status.current_balance|euros }}, reste à prélever {{ status.fixed_remaining|euros }} → <strong>{{ status.shortfall|euros }} à approvisionner</strong></p>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    {# 2. KPI cards of the period. #}
+    <div class="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
+        {% component "unfold/components/card.html" with title="Revenus" %}
+            <p class="font-semibold tabular-nums text-2xl text-important">{{ dashboard.breakdown.income_total|euros }}</p>
+        {% endcomponent %}
+        {% component "unfold/components/card.html" with title="Dépenses fixes" %}
+            <p class="font-semibold tabular-nums text-2xl text-important">{{ dashboard.breakdown.fixed_total|euros }}</p>
+            <p class="mt-1 text-sm text-subtle">Déjà payé {{ dashboard.breakdown.fixed_paid|euros }} · reste à payer {{ dashboard.breakdown.fixed_remaining|euros }}</p>
+        {% endcomponent %}
+        {% component "unfold/components/card.html" with title="Dépenses variables" %}
+            <p class="font-semibold tabular-nums text-2xl text-important">{{ dashboard.breakdown.variable_total|euros }}</p>
+        {% endcomponent %}
+        {% component "unfold/components/card.html" with title="Liquidités" %}
+            <p class="font-semibold tabular-nums text-2xl text-important">{{ dashboard.current_total|euros }}</p>
+            <p class="mt-1 text-sm text-subtle">Épargne : {{ dashboard.savings_total|euros }}</p>
+        {% endcomponent %}
+    </div>
+
+    {# 3. Accounts and provisioning. #}
+    <section>
+        <h3 class="font-semibold mb-2 text-important">État des comptes &amp; Approvisionnement</h3>
+        <div class="bg-white border border-base-200 overflow-x-auto rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+            <table class="text-sm w-full">
+                <thead>
+                    <tr class="bg-base-50 dark:bg-white/[.02]">
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Compte</th>
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Type</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Solde actuel</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Reste fixe à prélever</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Solde prévisionnel</th>
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Statut</th>
+                        {% for member in dashboard.members %}
+                            <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Part fixe {{ member }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in dashboard.accounts %}
+                        {% with status=row.status %}
+                            <tr>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ status.account }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ status.account.get_account_type_display }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ status.current_balance|euros }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ status.fixed_remaining|euros }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ status.projected_balance|euros }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">
+                                    {% if status.has_warning %}
+                                        {% with shortfall=status.shortfall|euros %}
+                                            {% include "unfold/helpers/label.html" with variant="danger" text="À approvisionner : "|add:shortfall %}
+                                        {% endwith %}
+                                    {% else %}
+                                        {% include "unfold/helpers/label.html" with variant="success" text="OK" %}
+                                    {% endif %}
+                                </td>
+                                {% for share in row.member_shares %}
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ share|euros }}</td>
+                                {% endfor %}
+                            </tr>
+                        {% endwith %}
+                    {% empty %}
+                        <tr><td colspan="100" class="border-t border-base-200 px-3 py-2 text-subtle dark:border-base-800">Aucun compte actif.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    {# 4. Fixed charges of the period; the pay button posts to RecurringExpenseAdmin.pay_view. #}
+    <section>
+        <h3 class="font-semibold mb-2 text-important">Charges fixes de la période</h3>
+        <div class="bg-white border border-base-200 overflow-x-auto rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+            <table class="text-sm w-full">
+                <thead>
+                    <tr class="bg-base-50 dark:bg-white/[.02]">
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Jour</th>
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Libellé</th>
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Compte</th>
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Catégorie</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Montant usuel</th>
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Statut</th>
+                        {% if dashboard.can_pay %}
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap"></th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for charge in dashboard.charges %}
+                        <tr>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums dark:border-base-800">{{ charge.day_of_month }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ charge.label }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ charge.account }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ charge.category }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ charge.amount|euros }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">
+                                {% if charge.is_paid %}
+                                    {% include "unfold/helpers/label.html" with variant="success" text="Payée" %}
+                                {% else %}
+                                    {% include "unfold/helpers/label.html" with variant="warning" text="À payer" %}
+                                {% endif %}
+                            </td>
+                            {% if dashboard.can_pay %}
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">
+                                    {% if not charge.is_paid %}
+                                        <form method="post" action="{% url 'admin:budget_recurringexpense_pay' charge.pk %}">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="period" value="{{ dashboard.period }}">
+                                            {% component "unfold/components/button.html" with submit=1 size="sm" %}
+                                                Marquer comme payé
+                                            {% endcomponent %}
+                                        </form>
+                                    {% endif %}
+                                </td>
+                            {% endif %}
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="100" class="border-t border-base-200 px-3 py-2 text-subtle dark:border-base-800">Aucune charge fixe due sur cette période.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    {# 5. Household breakdown. #}
+    <section>
+        <h3 class="font-semibold mb-2 text-important">Répartition du foyer</h3>
+        {% with prorata=dashboard.breakdown.prorata %}
+            {% if prorata.is_fallback %}
+                <p class="mb-2 text-sm text-subtle">Prorata basé sur {{ prorata.source_period }} : aucun revenu saisi sur {{ dashboard.period }}.</p>
+            {% elif prorata.is_equal_split %}
+                <p class="mb-2 text-sm text-subtle">Aucun revenu enregistré jusqu'à cette période : charges fixes partagées à parts égales.</p>
+            {% endif %}
+        {% endwith %}
+        <div class="bg-white border border-base-200 overflow-x-auto rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+            <table class="text-sm w-full">
+                <thead>
+                    <tr class="bg-base-50 dark:bg-white/[.02]">
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Membre</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Revenus</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Prorata</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Part fixe</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Part variable</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Reste à vivre</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for line in dashboard.breakdown.members %}
+                        <tr>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ line.member }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ line.income|euros }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ line.prorata|floatformat:2 }} %</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ line.fixed_share|euros }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ line.variable_share|euros }}</td>
+                            <td class="align-middle border-t border-base-200 font-semibold px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800{% if line.remaining_to_live < 0 %} text-red-600 dark:text-red-500{% endif %}">{{ line.remaining_to_live|euros }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="100" class="border-t border-base-200 px-3 py-2 text-subtle dark:border-base-800">Aucun membre actif.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
