@@ -124,7 +124,7 @@ Une seule base, un seul `media/`, interface unique : l'admin Django Unfold (`/ad
 
 ## Carte du code
 
-Seuls les éléments du tableau existent. Structure cible restante : `scripts/backup_db.sh`. `inventory/` et
+Seuls les éléments du tableau existent. `inventory/` et
 `projects/` ne sont pas à créer avant la fin de la V1. Ne jamais présenter un élément comme
 existant avant de l'avoir vérifié.
 
@@ -143,6 +143,7 @@ existant avant de l'avoir vérifié.
 | `docker-compose.yml` | Lancement de production (choix : `docs/SPEC.md` section 2) : `name: folio` (volumes `folio_db`, `folio_media` quel que soit le dossier), service `folio` (`build: .`, image `localhost/folio:latest`, `env_file: .env`, port `${FOLIO_HOST:-127.0.0.1}:${FOLIO_PORT:-8000}:8000`, volumes nommés `db:/data/db` et `media:/data/media`, `restart: unless-stopped`) ; `FOLIO_HOST` / `FOLIO_PORT` documentés dans `.env.example`, qui interdit aussi `DATABASE_PATH` / `MEDIA_ROOT` dans le `.env` du serveur |
 | `.dockerignore` | Exclut du contexte de construction `.env`, la base, `media/`, `backups/`, `.venv/`, `staticfiles/`, les fichiers générés et la documentation (cache de couches préservé) |
 | `scripts/entrypoint.sh` | Démarrage du conteneur : `set -eu`, `migrate --noinput`, puis `exec "$@"` (Gunicorn en PID 1, reçoit `SIGTERM`) ; appelé par `sh`, sans droit d'exécution requis |
+| `scripts/backup_db.sh` | Sauvegarde à chaud, lancée sur l'hôte (choix : `docs/SPEC.md` section 2 et journal) : `sh`, `set -eu`, `umask 077` ; refus si le service `folio` ne tourne pas ; base copiée dans le conteneur par `compose exec -T folio python -c` (`backup()` vers `:memory:`, source en `mode=ro`, `integrity_check`, `serialize()` sur stdout), puis `tar` non compressé de `$MEDIA_ROOT` ; écrit `backups/<AAAA-MM-JJ_HHMMSS>/db.sqlite3` et `media.tar` via un dossier `.partial` renommé à la fin ; `BACKUP_DIR` et `COMPOSE` surchargeables ; affiche le chemin de la sauvegarde |
 | `common/` | Paquet Python sans modèle, **hors `INSTALLED_APPS`** : `validators.py` (`validate_period`, `PERIOD_FORMAT_MESSAGE`), partagé par toutes les apps |
 | `accounts/` | `User(AbstractUser)` sans champ ajouté, `__str__` = `first_name or username` (migration `0001_initial`) ; admin Unfold de `User` et `Group` ; 4 tests |
 | `documents/models.py` | `ALLOWED_EXTENSIONS` (sans `svg`), `document_upload_path` (nom d'origine abandonné, extension en minuscules, période revalidée), `DocumentTag`, `Document` (`uploaded_by` en `PROTECT`) ; migration `0001_initial` |
@@ -242,6 +243,7 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - Serveur de production en local (après `collectstatic`) : `DEBUG=False GUNICORN_BIND=127.0.0.1:8001 poetry run gunicorn` ; une variable d'environnement l'emporte sur `.env`.
 - Image : `podman build -t folio:dev .` ; essai sans volume : `podman run -d --name folio-test -p 127.0.0.1:8002:8000 -e SECRET_KEY=test-only-key folio:dev`, puis `podman logs folio-test`, `curl -sI http://127.0.0.1:8002/admin/` (302), `podman stop folio-test` (moins d'une seconde) et `podman rm folio-test`.
 - Compose (podman-compose 1.6.0 derrière `podman compose`) : `FOLIO_PORT=8002 podman compose up -d --build` (variable à redonner à chaque `up`, sinon port 8000), `podman compose logs folio`, `podman compose exec folio python manage.py ...`, `podman compose down` (garde les volumes `folio_db` / `folio_media`) ; utilisateur fictif sans saisie : `podman compose exec -e DJANGO_SUPERUSER_PASSWORD=... folio python manage.py createsuperuser --noinput --username ... --email ...`.
+- Sauvegarde (service `folio` démarré) : `sh scripts/backup_db.sh` ; affiche le dossier créé dans `backups/` (bannière de podman-compose sur stderr, sans effet).
 - Lecture d'un `PRAGMA` sur la vraie base (pas de CLI `sqlite3`) :
   `poetry run python manage.py shell -c "from django.db import connection
   with connection.cursor() as c: c.execute('PRAGMA journal_mode'); print(c.fetchone())"`.
@@ -301,6 +303,8 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - **Gunicorn ≥ 25.1 ouvre un socket de contrôle** dans `$XDG_RUNTIME_DIR` ou `$HOME/.gunicorn/` : sans dossier personnel (utilisateur `folio` de l'image), `ERROR Control server error: Permission denied` à chaque démarrage ; désactivé par `control_socket_disable` dans `gunicorn.conf.py`.
 - **`collectstatic` : « 3 skipped due to conflict »** est normal : trois JS de `admin/` fournis aussi par Unfold, dont la version gagne (en tête de `INSTALLED_APPS`).
 - **Journaux du conteneur** : le processus principal de Gunicorn écrit en UTC, les workers (Django) en heure de Paris ; pas de `TZ` dans l'image pour l'instant.
+- **Image sans `gzip`** (seul `tar` est présent dans `python:3.15-slim-trixie`) : `tar -czf` échoue dans le conteneur ; archiver sans compression ou compresser sur l'hôte.
+- **Sortir un fichier binaire d'un conteneur** : `podman compose exec -T` (sans TTY, sinon les octets sont altérés) et redirection sur l'hôte ; ne jamais monter un dossier de l'hôte pour y faire écrire `folio` (UID 1000 du conteneur = UID 100999 de l'hôte sous Podman rootless, refusé).
 - **`podman compose down -v`** supprime aussi les volumes `folio_db` et `folio_media`, donc la base et les fichiers : réservé aux essais locaux, jamais sur le serveur.
 - **`podman compose`** écrit sur stderr la bannière « Executing external compose provider » à chaque appel ; pour lire une sortie dans un script, rediriger `2>/dev/null`. Le conteneur s'appelle `folio_folio_1` (nommage de podman-compose ; Docker Compose dirait `folio-folio-1`) : toujours viser le service (`exec folio`), pas le nom du conteneur.
 - **`migrate` est bloqué par le filtre de permissions** de Claude Code : l'auteur le tape avec

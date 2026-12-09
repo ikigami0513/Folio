@@ -43,8 +43,8 @@ Django**, une seule base **SQLite WAL**, un seul stockage `media/` et une interf
   PRAGMA foreign_keys=ON;`).
 * **Déploiement** : `Dockerfile` + `docker-compose.yml` (Gunicorn + WhiteNoise, volumes
   persistants pour SQLite et `media/`), avec un script `scripts/backup_db.sh` de sauvegarde à
-  chaud de la base couplée à l'archivage de `media/` (outil de sauvegarde : point ouvert n° 7
-  de `docs/SPEC.md`, le CLI `sqlite3` étant absent). Les fichiers de `media/` (toutes les apps)
+  chaud de la base couplée à l'archivage de `media/` (méthode : `docs/SPEC.md` section 2 et
+  journal du 2026-12-09, point ouvert n° 7 tranché). Les fichiers de `media/` (toutes les apps)
   sont privés : servis par Django (`config/views.py`, route `MEDIA_URL` de `config/urls.py`)
   aux seuls utilisateurs de l'admin (actifs et `is_staff`, par `admin.site.admin_view`),
   jamais par WhiteNoise ni par `static()`.
