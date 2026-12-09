@@ -77,10 +77,10 @@ section 7.
 
 ### 7. Services : charges fixes (`budget/services/recurring.py`)
 
-- [ ] Charge « active sur la période » : `is_active` et période comprise entre les mois de `start_date` et `end_date`
-- [ ] Charge « payée sur la période » : `EXPENSE_FIXED` liée, même période, non annulée
-- [ ] `pay_recurring_expense` (montant de remplacement et date optionnels) ; refus d'un double pointage sur la même période
-- [ ] Tests axe 4 (pointage) : pointage, rejet du double pointage, pointage de nouveau possible après contre-passation, charge hors de ses dates ignorée
+- [x] Charge « active sur la période » : `is_active` et période comprise entre les mois de `start_date` et `end_date`
+- [x] Charge « payée sur la période » : `EXPENSE_FIXED` liée, même période, non annulée
+- [x] `pay_recurring_expense` (montant de remplacement et date optionnels) ; refus d'un double pointage sur la même période
+- [x] Tests axe 4 (pointage) : pointage, rejet du double pointage, pointage de nouveau possible après contre-passation, charge hors de ses dates ignorée
 
 ### 8. Services : alerte d'approvisionnement (`balances.py`)
 

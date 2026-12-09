@@ -1,10 +1,18 @@
 """Factories of fictitious data shared by the test modules (never real data)."""
+from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 
-from budget.models import BankAccount, HouseholdMember, Transaction, TransactionType
+from budget.models import (
+    BankAccount,
+    ExpenseCategory,
+    HouseholdMember,
+    RecurringExpense,
+    Transaction,
+    TransactionType,
+)
 
 User = get_user_model()
 
@@ -36,3 +44,23 @@ def make_transaction(account: BankAccount, **overrides: object) -> Transaction:
     }
     fields.update(overrides)
     return Transaction.objects.create(account=account, **fields)
+
+
+def make_recurring_expense(
+    account: BankAccount,
+    members: Iterable[HouseholdMember] = (),
+    **overrides: object,
+) -> RecurringExpense:
+    """Create a fictitious monthly charge of 600.00 on the account; overrides change any field."""
+    category, _ = ExpenseCategory.objects.get_or_create(name="Logement fictif")
+    fields: dict[str, object] = {
+        "label": "Loyer fictif",
+        "amount": Decimal("600.00"),
+        "category": category,
+        "day_of_month": 5,
+        "account": account,
+    }
+    fields.update(overrides)
+    expense = RecurringExpense.objects.create(**fields)
+    expense.members.set(members)
+    return expense
