@@ -99,19 +99,19 @@ section 7.
 
 ### 10. Fin de la soirée 1
 
-- [ ] Suite complète verte (6 axes de la spec section 6 et tests de `documents/`)
-- [ ] `makemigrations --check --dry-run` ne signale rien
+- [x] Suite complète verte (6 axes de la spec section 6 et tests de `documents/`)
+- [x] `makemigrations --check --dry-run` ne signale rien
 
 ## Soirée 2 — Interface Unfold, dashboard, Docker
 
 ### 11. Admin des référentiels
 
-- [ ] `HouseholdMemberAdmin` (`autocomplete_fields = ["documents"]`), `ExpenseCategoryAdmin`, `IncomeTypeAdmin`
-- [ ] `BankAccountAdmin` : `autocomplete_fields = ["documents"]`
-- [ ] `BankAccountAdmin` : colonnes solde actuel et statut d'approvisionnement du mois
-- [ ] `BankAccountAdmin` : champs facultatifs « Solde initial » et « Date du solde initial » à la création, qui créent l'`OPENING_BALANCE` via le service
-- [ ] `RecurringExpenseAdmin` : CRUD et action « Pointer comme payé pour le mois en cours » (charges déjà pointées signalées, pas d'erreur bloquante)
-- [ ] Tests (client de test) : création d'un compte avec solde initial, action de pointage
+- [x] `HouseholdMemberAdmin` (`autocomplete_fields = ["documents"]`), `ExpenseCategoryAdmin`, `IncomeTypeAdmin`
+- [x] `BankAccountAdmin` : `autocomplete_fields = ["documents"]`
+- [x] `BankAccountAdmin` : colonnes solde actuel et statut d'approvisionnement du mois
+- [x] `BankAccountAdmin` : champs facultatifs « Solde initial » et « Date du solde initial » à la création, qui créent l'`OPENING_BALANCE` via le service
+- [x] `RecurringExpenseAdmin` : CRUD et action « Pointer comme payé pour le mois en cours » (charges déjà pointées signalées, pas d'erreur bloquante)
+- [x] Tests (client de test) : création d'un compte avec solde initial, action de pointage
 
 ### 12. `TransactionAdmin`
 

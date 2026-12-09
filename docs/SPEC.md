@@ -223,7 +223,7 @@ Sélecteur de période (`?period=YYYY-MM`, par défaut le mois en cours) avec 5 
   * Affiche en liste le **solde actuel** calculé et le statut d'approvisionnement.
   * Option pratique à la création d'un compte : champ optionnel `initial_balance` / `initial_balance_date` dans le formulaire admin qui génère automatiquement la transaction `OPENING_BALANCE` correspondante.
   * `autocomplete_fields = ["documents"]`.
-* **`HouseholdMemberAdmin`** (avec `autocomplete_fields = ["documents"]`), **`ExpenseCategoryAdmin`**, **`IncomeTypeAdmin`**.
+* **`HouseholdMemberAdmin`** (avec `autocomplete_fields = ["documents"]` ; `user` choisi à la création puis en lecture seule), **`ExpenseCategoryAdmin`**, **`IncomeTypeAdmin`**.
 
 ---
 
@@ -284,6 +284,12 @@ jamais supprimée ni condensée sans entrée dans ce journal.
    dépendance.
 8. ~~`Transaction.documents` : table de liaison automatique ou explicite~~ : tranché le
    2026-12-08 (voir le journal).
+9. **Solde initial après la création du compte** : `BankAccountAdmin` ne propose les champs
+   « Solde initial » qu'à la création (section 5.2) et `TransactionAdmin` refuse
+   `OPENING_BALANCE`. Un compte créé sans solde initial, ou dont le solde initial a été annulé
+   par contre-passation, n'a alors aucun écran pour en saisir un. À trancher avec
+   `TransactionAdmin` (ROADMAP section 12) ; piste : afficher aussi ces champs en modification
+   tant que le compte n'a pas de solde initial non annulé.
 
 ### Journal
 
@@ -310,3 +316,5 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 | 2026-12-09 | **Prorata** (section 4.3 précisée) : un revenu compte pour ses seuls membres actifs ; sans membre actif, pour tous les membres actifs du foyer ; montants répartis par `allocate` (parts arrondies en `ROUND_HALF_UP`, écart d'arrondi au plus gros poids, premier par `pk` en cas d'égalité) ; repli sur les seules périodes antérieures | La formule d'origine laissait sans destinataire un revenu sans membre ou la part d'un membre inactif : les parts n'auraient plus totalisé 100 %. Un ratio arrondi puis multiplié perd ou crée des centimes ; donner l'écart au plus gros poids évite qu'un membre à 0 % reçoive -0,01 € |
 | 2026-12-09 | **Répartition** (section 4.4 précisée) : dépense sans membre actif → tout le foyer actif ; charge fixe au prorata restreint à ses membres (parts égales si aucun revenu parmi eux) ; `fixed_paid` de la répartition inclut les `EXPENSE_FIXED` sans charge liée ; reste à vivre calculé sur les revenus de la période même en cas de repli ; règle « membres concernés » commune aux revenus et dépenses (`concerned_members`) | Une seule règle pour toutes les lignes évite des parts qui ne totalisent pas la dépense ; une dépense fixe hors catalogue est de l'argent dépensé et doit peser sur le reste à vivre, alors que l'alerte ne regarde que les prélèvements prévus ; le reste à vivre décrit le mois réel, le repli ne sert qu'à répartir les charges |
 | 2026-12-09 | **`member_fixed_share`** (section 4.5 précisée) : répartit `fixed_total` du compte (définition de l'alerte, sans les `EXPENSE_FIXED` hors charge) par `analytics.fixed_share` ; paiement réparti selon ses propres membres ; tous les membres actifs listés, `0.00` compris ; `fixed_paid` / `fixed_remaining` additionnés en Python sur les lignes lues pour la répartition au lieu d'un `Sum` SQL | La part de chacun doit totaliser exactement ce que le compte doit couvrir dans le mois ; une seule règle de partage des charges fixes (section 4.4) ; lire une seule fois les lignes rend totaux et parts cohérents même si un pointage arrive entre deux requêtes ; colonnes du dashboard stables |
+| 2026-12-09 | **`HouseholdMemberAdmin` : `user` en lecture seule après la création** (section 5.2 complétée) | `HouseholdMember` n'a pas de nom propre : changer son utilisateur ferait passer revenus, transactions et historique de prorata au nom d'une autre personne, sans trace dans le grand livre |
+| 2026-12-09 | Point ouvert n° 9 ajouté (saisie d'un solde initial après la création du compte) | Constaté en écrivant `BankAccountAdmin` : la spec ne prévoit le solde initial qu'à la création, ce qui laisse sans écran un compte sans solde initial actif |
