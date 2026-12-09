@@ -44,7 +44,10 @@ Django**, une seule base **SQLite WAL**, un seul stockage `media/` et une interf
 * **Déploiement** : `Dockerfile` + `docker-compose.yml` (Gunicorn + WhiteNoise, volumes
   persistants pour SQLite et `media/`), avec un script `scripts/backup_db.sh` de sauvegarde à
   chaud de la base couplée à l'archivage de `media/` (outil de sauvegarde : point ouvert n° 7
-  de `docs/SPEC.md`, le CLI `sqlite3` étant absent).
+  de `docs/SPEC.md`, le CLI `sqlite3` étant absent). Les fichiers de `media/` (toutes les apps)
+  sont privés : servis par Django (`config/views.py`, route `MEDIA_URL` de `config/urls.py`)
+  aux seuls utilisateurs de l'admin (actifs et `is_staff`, par `admin.site.admin_view`),
+  jamais par WhiteNoise ni par `static()`.
 * **Conventions de langue** :
   * **Code, noms de modèles/champs, services, docstrings, commentaires et tests strictement
     en anglais.**
@@ -521,3 +524,4 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-08 | `build_documents_zip` précisé (section 5.2) : `slugify` du titre avec repli `document`, ordre `uploaded_at` puis `pk`, premier suffixe libre, période revalidée, fichier manquant refusé, date de dépôt sur les entrées | Noms sûrs à l'extraction (pas de *zip slip*), export reproductible, dossier de preuve jamais incomplet sans avertissement |
 | 2026-12-08 | `DocumentAdmin` précisé (section 5.3) : déposant fixé à la création seulement et en lecture seule, étiquettes en autocomplétion, action ZIP avec la permission « voir » et erreur affichée en message, pas d'appel à `create_document` | Le déposant est une trace, pas une donnée éditable ; un export ne modifie rien ; le chemin standard de l'admin valide déjà complètement |
 | 2026-12-09 | Dashboard modulaire (section 9) : callback `config/dashboard.py`, onglets reportés à l'arrivée de `inventory` | Un seul onglet n'apporte rien ; le callback les assemblera sans changer la partie `budget` |
+| 2026-12-09 | Section 2 : **médias privés** servis par `config/views.py` (`serve_protected_media`, `FileResponse` en `inline`, chemin hors de `MEDIA_ROOT` → 404) derrière `admin.site.admin_view` : utilisateur actif et `is_staff`, redirection vers la connexion puis retour au fichier ; pas de permission par app | Le coffre contient des documents personnels : `static()` (seulement avec `DEBUG`) et WhiteNoise servent à tout le monde, et aucun serveur web ne précède Django. L'admin est la seule interface, donc « connecté » = staff ; une permission par app (`documents.view_document` selon le sous-dossier) n'apporte rien à deux utilisateurs et reste possible sans changer d'URL |

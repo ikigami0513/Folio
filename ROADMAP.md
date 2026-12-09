@@ -145,8 +145,8 @@ section 7.
 
 ### 15. Production, Docker et sauvegarde
 
-- [ ] `config/wsgi.py` servi par Gunicorn ; WhiteNoise sert les statiques après `collectstatic`
-- [ ] Médias servis aux seuls utilisateurs connectés
+- [x] `config/wsgi.py` servi par Gunicorn ; WhiteNoise sert les statiques après `collectstatic`
+- [x] Médias servis aux seuls utilisateurs connectés
 - [ ] `Dockerfile` : utilisateur non root, dépendances installées par Poetry, `migrate` et `collectstatic` au démarrage
 - [ ] `docker-compose.yml` : volumes persistants pour la base et `media/`, `.env` lu, port exposé pour Tailscale
 - [ ] Le conteneur démarre, `/admin/` répond, les données survivent à un `down` puis `up`
