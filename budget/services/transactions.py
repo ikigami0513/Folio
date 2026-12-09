@@ -25,7 +25,11 @@ from budget.models import (
     Transaction,
     TransactionType,
 )
-from documents.models import Document
+from django.contrib.auth.models import AbstractUser
+from django.core.files import File
+
+from documents.models import Document, DocumentTag
+from documents.services.documents import create_document
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +58,8 @@ TRANSFER_SAME_ACCOUNT_MESSAGE = (
 )
 
 # Types a user enters by hand; the others have a dedicated service with its own rules.
-_ENTRY_TYPES = frozenset(
+# Public: the admin entry form offers exactly these types.
+ENTRY_TYPES = frozenset(
     {
         TransactionType.INCOME,
         TransactionType.EXPENSE_FIXED,
@@ -101,7 +106,7 @@ def create_transaction(
 
     Raises ``ValidationError`` with a French message, displayable as-is.
     """
-    if transaction_type not in _ENTRY_TYPES:
+    if transaction_type not in ENTRY_TYPES:
         raise ValidationError(ENTRY_TYPE_NOT_ALLOWED_MESSAGE)
     if amount <= 0:
         raise ValidationError(AMOUNT_NOT_POSITIVE_MESSAGE)
@@ -129,6 +134,20 @@ def create_transaction(
     return tx
 
 
+def has_opening_balance(account: BankAccount) -> bool:
+    """Tell whether the account has an opening balance that is not reversed.
+
+    The only definition of "already has an opening balance": the admin uses it
+    to offer the opening balance fields, and ``create_opening_balance`` to
+    refuse a second one.
+    """
+    return Transaction.objects.filter(
+        account=account,
+        transaction_type=TransactionType.OPENING_BALANCE,
+        reversal__isnull=True,
+    ).exists()
+
+
 def create_opening_balance(
     *,
     account: BankAccount,
@@ -149,11 +168,7 @@ def create_opening_balance(
     Raises ``ValidationError`` with a French message, displayable as-is.
     """
     with db_transaction.atomic():
-        if Transaction.objects.filter(
-            account=account,
-            transaction_type=TransactionType.OPENING_BALANCE,
-            reversal__isnull=True,
-        ).exists():
+        if has_opening_balance(account):
             raise ValidationError(OPENING_BALANCE_EXISTS_MESSAGE)
         tx = _insert(
             account=account,
@@ -297,3 +312,40 @@ def attach_documents(tx: Transaction, documents: Iterable[Document]) -> None:
         [document.pk for document in documents],
         tx.pk,
     )
+
+
+def attach_new_document(
+    tx: Transaction,
+    *,
+    title: str,
+    file: File,
+    uploaded_by: AbstractUser,
+    period: str = "",
+    notes: str = "",
+    tags: Iterable[DocumentTag] = (),
+) -> Document:
+    """Store a new receipt in the vault and link it to an existing transaction, and return it.
+
+    The document is created by the vault's own service (``create_document``):
+    ``budget`` never writes a ``Document`` itself (docs/ARCHITECTURE_MASTER.md
+    section 3.2). Both writes share one ``transaction.atomic()``: a receipt is
+    never left in the vault without its link. The ledger row is untouched
+    (``attach_documents`` only inserts a ``TransactionDocument``). If the link
+    failed after the upload, the file would stay on disk (orphan files are
+    accepted in V1).
+
+    Raises ``ValidationError`` with French messages, displayable as-is.
+    """
+    if tx.pk is None:
+        raise ValidationError(TRANSACTION_NOT_SAVED_MESSAGE)
+    with db_transaction.atomic():
+        document = create_document(
+            title=title,
+            file=file,
+            uploaded_by=uploaded_by,
+            period=period,
+            notes=notes,
+            tags=tags,
+        )
+        attach_documents(tx, [document])
+    return document

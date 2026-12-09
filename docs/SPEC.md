@@ -182,7 +182,7 @@ Pour chaque `BankAccount` actif et une `period` donnée (`account_provisioning(a
 
 ### 4.6 Export du Dossier de Preuve (déplacé)
 * `build_documents_zip()` vit dans `documents/services/exports.py` (`docs/ARCHITECTURE_MASTER.md` section 5.2) ; `budget` ne fait que lui passer un `QuerySet` de documents.
-* Rattacher un justificatif à une `Transaction` existante passe par un service de `budget/services/transactions.py`, qui écrit dans la table de liaison sans jamais appeler `Transaction.save()`.
+* Rattacher un justificatif à une `Transaction` existante passe par un service de `budget/services/transactions.py`, qui écrit dans la table de liaison sans jamais appeler `Transaction.save()` : `attach_documents` pour des documents déjà dans le coffre, `attach_new_document` pour déposer un nouveau document (par `documents.services.create_document`) et le rattacher dans un seul `transaction.atomic()`.
 
 ### 4.7 Saisie des Opérations (`transactions.py`)
 * **`create_transaction`** (saisie manuelle d'un revenu ou d'une dépense) : seuls `INCOME`, `EXPENSE_FIXED` et `EXPENSE_VARIABLE` sont acceptés ; `OPENING_BALANCE`, `INTERNAL_TRANSFER` et `REVERSAL` ont chacun leur service, dont ce chemin contournerait les règles. Le montant est saisi **strictement positif** (nul ou négatif refusé, jamais converti par `abs()`) et le signe est appliqué selon le type. Pas de `recurring_expense` : le pointage d'une charge fixe passe par `pay_recurring_expense` (section 4.2), qui contrôle le double pointage. La ligne et ses membres sont écrits dans un seul `transaction.atomic()`.
@@ -213,7 +213,7 @@ Sélecteur de période (`?period=YYYY-MM`, par défaut le mois en cours) avec 5 
 * **`TransactionAdmin`** (lecture + ajout uniquement, jamais de modification/suppression) :
   * Affichage de la colonne calculée **Solde après opération** (`with_running_balance`, sous-requête corrélée juste même avec les filtres actifs) et d'une colonne **Justificatifs** affichant les liens vers les `documents.Document` liés + une action **« + Joindre un justificatif »** (dépôt d'un document pré-rempli avec `period = tx.period`, puis rattachement par le service, sans modifier la transaction).
   * Filtres : `period`, `account`, `transaction_type`, `category`, présence d'annulation, présence de justificatif (`documents__isnull`).
-  * Action en masse / bouton ligne : **« Annuler par contre-passation »** (crée le `REVERSAL`).
+  * Action en masse **« Annuler par contre-passation »** (crée le `REVERSAL`, POST protégé CSRF) ; pas de bouton par ligne : les actions par ligne d'Unfold sont des liens GET, qui ne doivent jamais écrire dans le grand livre.
   * Formulaire d'ajout ergonomique : saisie du montant en positif autorisée avec conversion automatique du signe selon le type choisi.
   * **Formulaire dédié « Nouveau virement interne »** accessible depuis le menu Unfold (Compte source, Compte destination, Montant, Date, Libellé, Notes) qui appelle `create_internal_transfer()`.
 * **`DocumentAdmin`** : déplacé dans `documents/admin.py` (`docs/ARCHITECTURE_MASTER.md` section 5.3).
@@ -221,7 +221,7 @@ Sélecteur de période (`?period=YYYY-MM`, par défaut le mois en cours) avec 5 
   * CRUD complet + action en masse **« Pointer comme payé pour le mois en cours »**.
 * **`BankAccountAdmin`** :
   * Affiche en liste le **solde actuel** calculé et le statut d'approvisionnement.
-  * Option pratique à la création d'un compte : champ optionnel `initial_balance` / `initial_balance_date` dans le formulaire admin qui génère automatiquement la transaction `OPENING_BALANCE` correspondante.
+  * Option pratique à la création d'un compte : champ optionnel `initial_balance` / `initial_balance_date` dans le formulaire admin qui génère automatiquement la transaction `OPENING_BALANCE` correspondante (par `create_opening_balance`). Ces champs restent proposés **en modification tant que le compte n'a pas de solde initial non annulé** (compte créé sans solde initial, ou solde initial annulé par contre-passation) ; `TransactionAdmin` ne saisit jamais d'`OPENING_BALANCE`.
   * `autocomplete_fields = ["documents"]`.
 * **`HouseholdMemberAdmin`** (avec `autocomplete_fields = ["documents"]` ; `user` choisi à la création puis en lecture seule), **`ExpenseCategoryAdmin`**, **`IncomeTypeAdmin`**.
 
@@ -284,12 +284,7 @@ jamais supprimée ni condensée sans entrée dans ce journal.
    dépendance.
 8. ~~`Transaction.documents` : table de liaison automatique ou explicite~~ : tranché le
    2026-12-08 (voir le journal).
-9. **Solde initial après la création du compte** : `BankAccountAdmin` ne propose les champs
-   « Solde initial » qu'à la création (section 5.2) et `TransactionAdmin` refuse
-   `OPENING_BALANCE`. Un compte créé sans solde initial, ou dont le solde initial a été annulé
-   par contre-passation, n'a alors aucun écran pour en saisir un. À trancher avec
-   `TransactionAdmin` (ROADMAP section 12) ; piste : afficher aussi ces champs en modification
-   tant que le compte n'a pas de solde initial non annulé.
+9. ~~Solde initial après la création du compte~~ : tranché le 2026-12-09 (voir le journal).
 
 ### Journal
 
@@ -318,3 +313,6 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 | 2026-12-09 | **`member_fixed_share`** (section 4.5 précisée) : répartit `fixed_total` du compte (définition de l'alerte, sans les `EXPENSE_FIXED` hors charge) par `analytics.fixed_share` ; paiement réparti selon ses propres membres ; tous les membres actifs listés, `0.00` compris ; `fixed_paid` / `fixed_remaining` additionnés en Python sur les lignes lues pour la répartition au lieu d'un `Sum` SQL | La part de chacun doit totaliser exactement ce que le compte doit couvrir dans le mois ; une seule règle de partage des charges fixes (section 4.4) ; lire une seule fois les lignes rend totaux et parts cohérents même si un pointage arrive entre deux requêtes ; colonnes du dashboard stables |
 | 2026-12-09 | **`HouseholdMemberAdmin` : `user` en lecture seule après la création** (section 5.2 complétée) | `HouseholdMember` n'a pas de nom propre : changer son utilisateur ferait passer revenus, transactions et historique de prorata au nom d'une autre personne, sans trace dans le grand livre |
 | 2026-12-09 | Point ouvert n° 9 ajouté (saisie d'un solde initial après la création du compte) | Constaté en écrivant `BankAccountAdmin` : la spec ne prévoit le solde initial qu'à la création, ce qui laisse sans écran un compte sans solde initial actif |
+| 2026-12-09 | **Solde initial saisi depuis `BankAccountAdmin`** (option A ; section 5.2 modifiée ; point ouvert n° 9 tranché, texte condensé en un renvoi au journal) : les champs « Solde initial » restent proposés en modification tant que le compte n'a pas de solde initial non annulé ; `TransactionAdmin` garde ses trois types de saisie (`INCOME`, `EXPENSE_FIXED`, `EXPENSE_VARIABLE`). Texte condensé du point : « `BankAccountAdmin` ne propose les champs « Solde initial » qu'à la création et `TransactionAdmin` refuse `OPENING_BALANCE` : un compte créé sans solde initial, ou dont le solde initial a été annulé, n'a aucun écran pour en saisir un » | Le solde initial reste rattaché à son compte ; le formulaire de `TransactionAdmin` n'a pas à devenir conditionnel (montant signé pour un seul type, catégorie et membres sans objet) |
+| 2026-12-09 | **Contre-passation dans `TransactionAdmin` par action en masse seulement** (section 5.2 modifiée : « Action en masse / bouton ligne » devient « Action en masse », le bouton par ligne est abandonné) ; les deux jambes d'un virement cochées ensemble ne sont annulées qu'une fois | Les actions par ligne d'Unfold 0.112 (`actions_row`) sont des liens GET : une écriture dans le grand livre déclenchée par un GET échappe à la protection CSRF et peut partir d'un préchargement ou d'une page tierce |
+| 2026-12-09 | **Service `attach_new_document`** (section 4.6 complétée) : dépôt par `documents.services.create_document` puis `attach_documents` dans un seul `transaction.atomic()`, appelé par la page « + Joindre un justificatif » de `TransactionAdmin` | Deux écritures sur deux apps : elles relèvent des services (`CLAUDE.md`) et ne doivent jamais laisser un document du coffre sans son rattachement |

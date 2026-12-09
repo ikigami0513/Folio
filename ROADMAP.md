@@ -112,17 +112,18 @@ section 7.
 - [x] `BankAccountAdmin` : champs facultatifs « Solde initial » et « Date du solde initial » à la création, qui créent l'`OPENING_BALANCE` via le service
 - [x] `RecurringExpenseAdmin` : CRUD et action « Pointer comme payé pour le mois en cours » (charges déjà pointées signalées, pas d'erreur bloquante)
 - [x] Tests (client de test) : création d'un compte avec solde initial, action de pointage
+- [x] `BankAccountAdmin` : champs « Solde initial » proposés aussi en modification tant que le compte n'a pas de solde initial non annulé (point ouvert n° 9)
 
 ### 12. `TransactionAdmin`
 
-- [ ] Aucune modification ni suppression possible (droits à `False`, pas de bouton, accès direct refusé)
-- [ ] Formulaire d'ajout : montant saisi en positif, signe appliqué par le service ; types proposés limités à `INCOME`, `EXPENSE_FIXED`, `EXPENSE_VARIABLE`
-- [ ] Colonne « Solde après opération » juste même avec un filtre de période actif
-- [ ] Colonne « Justificatifs » : liens vers les documents liés et action « + Joindre un justificatif » (période pré-remplie, rattachement par le service)
-- [ ] Filtres : période, compte, type, catégorie, annulée ou non, avec ou sans justificatif
-- [ ] Action « Annuler par contre-passation » (virement : deux jambes) avec message de succès ou d'erreur en français
-- [ ] Recherche par libellé
-- [ ] Tests (client de test) : page de modification refusée, suppression refusée, contre-passation par l'action
+- [x] Aucune modification ni suppression possible (droits à `False`, pas de bouton, accès direct refusé)
+- [x] Formulaire d'ajout : montant saisi en positif, signe appliqué par le service ; types proposés limités à `INCOME`, `EXPENSE_FIXED`, `EXPENSE_VARIABLE`
+- [x] Colonne « Solde après opération » juste même avec un filtre de période actif
+- [x] Colonne « Justificatifs » : liens vers les documents liés et action « + Joindre un justificatif » (période pré-remplie, rattachement par le service)
+- [x] Filtres : période, compte, type, catégorie, annulée ou non, avec ou sans justificatif
+- [x] Action « Annuler par contre-passation » (virement : deux jambes) avec message de succès ou d'erreur en français
+- [x] Recherche par libellé
+- [x] Tests (client de test) : page de modification refusée, suppression refusée, contre-passation par l'action
 
 ### 13. Virement interne
 

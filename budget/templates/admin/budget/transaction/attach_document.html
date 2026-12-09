@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% load unfold %}
+
+{% block content %}
+    <form method="post" enctype="multipart/form-data" novalidate class="max-w-2xl">
+        {% csrf_token %}
+        {{ form.media }}
+
+        <p class="mb-6">
+            Opération : <strong class="text-important">{{ transaction }}</strong>, période {{ transaction.period }}
+        </p>
+
+        {% if form.non_field_errors %}
+            {% include "unfold/helpers/messages/error.html" with errors=form.non_field_errors %}
+        {% endif %}
+
+        {% for field in form %}
+            {% include "unfold/helpers/field.html" %}
+        {% endfor %}
+
+        <div class="flex flex-row gap-2">
+            {% component "unfold/components/button.html" with submit=1 %}
+                Joindre le justificatif
+            {% endcomponent %}
+            {% component "unfold/components/button.html" with variant="default" href=changelist_url %}
+                Annuler
+            {% endcomponent %}
+        </div>
+    </form>
+{% endblock %}

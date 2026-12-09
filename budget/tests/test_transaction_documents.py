@@ -7,6 +7,7 @@ and accounts are plain automatic tables, deleted with the document.
 
 Tests insert real (fictitious) files: they use a temporary MEDIA_ROOT.
 """
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db import transaction as db_transaction
@@ -22,11 +23,12 @@ from budget.models import (
 from budget.services.transactions import (
     TRANSACTION_NOT_SAVED_MESSAGE,
     attach_documents,
+    attach_new_document,
 )
 from budget.tests.factories import make_account, make_member, make_transaction
 from documents.models import Document
 from documents.tests.base import TemporaryMediaTestCase
-from documents.tests.factories import make_document
+from documents.tests.factories import make_document, upload
 
 
 class AttachDocumentsTests(TemporaryMediaTestCase):
@@ -176,3 +178,36 @@ class ReferenceDocumentsTests(TemporaryMediaTestCase):
         self.document.delete()
         self.assertFalse(self.member.documents.exists())
         self.assertFalse(self.account.documents.exists())
+
+
+class AttachNewDocumentTests(TemporaryMediaTestCase):
+    def setUp(self) -> None:
+        self.tx = make_transaction(make_account())
+        self.user = get_user_model().objects.create_user(username="deposant")
+
+    def test_document_is_created_and_linked(self) -> None:
+        before = Transaction.objects.values().get(pk=self.tx.pk)
+        document = attach_new_document(
+            self.tx, title="Ticket fictif", file=upload(), uploaded_by=self.user, period="2026-12"
+        )
+        self.assertEqual(list(self.tx.documents.all()), [document])
+        self.assertEqual(document.uploaded_by, self.user)
+        self.assertEqual(document.period, "2026-12")
+        self.assertEqual(Transaction.objects.values().get(pk=self.tx.pk), before)
+
+    def test_invalid_document_writes_nothing(self) -> None:
+        with self.assertRaises(ValidationError) as caught:
+            attach_new_document(
+                self.tx, title="Fichier fictif", file=upload("script.exe"), uploaded_by=self.user
+            )
+        self.assertIn("file", caught.exception.message_dict)
+        self.assertFalse(Document.objects.exists())
+        self.assertFalse(TransactionDocument.objects.exists())
+
+    def test_unsaved_transaction_writes_nothing(self) -> None:
+        unsaved = Transaction(account=self.tx.account)
+        with self.assertRaisesMessage(ValidationError, TRANSACTION_NOT_SAVED_MESSAGE):
+            attach_new_document(
+                unsaved, title="Ticket fictif", file=upload(), uploaded_by=self.user
+            )
+        self.assertFalse(Document.objects.exists())
