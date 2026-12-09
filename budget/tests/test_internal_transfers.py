@@ -16,6 +16,7 @@ from budget.models import (
     Transaction,
     TransactionType,
 )
+from budget.services.analytics import household_breakdown
 from budget.services.balances import current_balance
 from budget.services.transactions import (
     TRANSFER_SAME_ACCOUNT_MESSAGE,
@@ -24,28 +25,9 @@ from budget.services.transactions import (
     create_transaction,
     reverse_transaction,
 )
-from budget.tests.factories import make_account
+from budget.tests.factories import make_account, make_member, make_recurring_expense
 
 DAY = date(2026, 12, 8)
-
-
-def income_and_expense_totals(period: str) -> tuple[Decimal, Decimal]:
-    """Totals of incomes and of expenses of a period, transfers excluded by type."""
-    rows = Transaction.objects.filter(period=period)
-    incomes = sum(
-        (t.amount for t in rows if t.transaction_type == TransactionType.INCOME),
-        Decimal("0.00"),
-    )
-    expenses = sum(
-        (
-            t.amount
-            for t in rows
-            if t.transaction_type
-            in (TransactionType.EXPENSE_FIXED, TransactionType.EXPENSE_VARIABLE)
-        ),
-        Decimal("0.00"),
-    )
-    return incomes, expenses
 
 
 class InternalTransferTests(TestCase):
@@ -90,14 +72,18 @@ class InternalTransferTests(TestCase):
         self.assertEqual(current_balance(self.checking), Decimal("700.00"))
         self.assertEqual(current_balance(self.savings), Decimal("350.00"))
 
-    def test_no_impact_on_incomes_and_expenses(self) -> None:
-        create_transaction(
-            account=self.checking,
-            transaction_type=TransactionType.INCOME,
-            amount=Decimal("2000.00"),
-            date=DAY,
-            label="Salaire fictif",
-        )
+    def test_no_impact_on_incomes_expenses_prorata_and_breakdown(self) -> None:
+        alice = make_member("alice", "Alice")
+        bob = make_member("bob", "Bob")
+        for amount, member in (("2000.00", alice), ("1000.00", bob)):
+            create_transaction(
+                account=self.checking,
+                transaction_type=TransactionType.INCOME,
+                amount=Decimal(amount),
+                date=DAY,
+                label="Salaire fictif",
+                members=[member],
+            )
         create_transaction(
             account=self.checking,
             transaction_type=TransactionType.EXPENSE_VARIABLE,
@@ -105,10 +91,20 @@ class InternalTransferTests(TestCase):
             date=DAY,
             label="Courses fictives",
         )
-        before = income_and_expense_totals("2026-12")
+        make_recurring_expense(self.checking, [alice, bob])
+        before = household_breakdown("2026-12")
         self.transfer()
-        self.assertEqual(income_and_expense_totals("2026-12"), before)
-        self.assertEqual(before, (Decimal("2000.00"), Decimal("-80.00")))
+        reverse_transaction(self.transfer(amount=Decimal("45.00"))[0])
+        after = household_breakdown("2026-12")
+        self.assertEqual(after, before)
+        self.assertEqual(
+            (after.income_total, after.fixed_total, after.variable_total),
+            (Decimal("3000.00"), Decimal("600.00"), Decimal("80.00")),
+        )
+        self.assertEqual(
+            {line.member: line.prorata for line in after.members},
+            {alice: Decimal("66.67"), bob: Decimal("33.33")},
+        )
 
     def test_no_leg_when_second_leg_fails(self) -> None:
         unsaved = BankAccount(

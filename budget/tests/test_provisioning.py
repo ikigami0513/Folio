@@ -13,7 +13,7 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from budget.models import TransactionType
+from budget.models import BankAccount, HouseholdMember, TransactionType
 from budget.services.balances import (
     AccountProvisioning,
     account_provisioning,
@@ -25,7 +25,7 @@ from budget.services.transactions import (
     create_transaction,
     reverse_transaction,
 )
-from budget.tests.factories import make_account, make_recurring_expense
+from budget.tests.factories import make_account, make_member, make_recurring_expense
 from budget.tests.test_balances import BalanceAssertions
 from common.validators import PERIOD_FORMAT_MESSAGE
 
@@ -38,6 +38,15 @@ class ProvisioningAssertions(BalanceAssertions):
         for name, value in expected.items():
             with self.subTest(figure=name):
                 self.assertCents(getattr(status, name), value)
+
+    def assertMemberShares(self, status: AccountProvisioning, **expected: str) -> None:
+        """Each member (by username) has the expected fixed share, and they add up to the total."""
+        shares = status.member_fixed_share
+        self.assertEqual(
+            {member.user.username: str(value) for member, value in shares.items()},
+            expected,
+        )
+        self.assertEqual(sum(shares.values()), status.fixed_total)
 
 
 class AccountProvisioningTests(ProvisioningAssertions):
@@ -206,3 +215,68 @@ class ProvisioningByAccountTests(ProvisioningAssertions):
     def test_malformed_period_rejected(self) -> None:
         with self.assertRaises(ValidationError):
             provisioning_by_account("décembre")
+
+
+class MemberFixedShareTests(ProvisioningAssertions):
+    """``member_fixed_share``: the account's fixed charges split as in section 4.4."""
+
+    def setUp(self) -> None:
+        self.alice = make_member("alice", "Alice")
+        self.bob = make_member("bob", "Bob")
+        self.joint = make_account(name="Joint fictif", account_type=BankAccount.AccountType.JOINT)
+        self.rent = make_recurring_expense(self.joint, [self.alice, self.bob])
+        self.salaries = make_account(name="Courant fictif")
+
+    def earn(self, amount: str, member: HouseholdMember, period: str = PERIOD) -> None:
+        """Record a fictitious income of one member, on another account."""
+        create_transaction(
+            account=self.salaries,
+            transaction_type=TransactionType.INCOME,
+            amount=Decimal(amount),
+            date=date(2026, 12, 1),
+            period=period,
+            label="Salaire fictif",
+            members=[member],
+        )
+
+    def test_paid_and_remaining_charges_split_by_prorata(self) -> None:
+        self.earn("2000.00", self.alice)
+        self.earn("1000.00", self.bob)
+        make_recurring_expense(
+            self.joint, [self.alice], label="Sport fictif", amount=Decimal("90.00")
+        )
+        make_recurring_expense(self.joint, label="Box fictive", amount=Decimal("30.00"))
+        pay_recurring_expense(self.rent, amount=Decimal("610.00"), date=date(2026, 12, 5))
+        status = account_provisioning(self.joint, PERIOD)
+        # Rent paid 610.00 split 2:1 = 406.67 / 203.33; sport 90.00 to Alice;
+        # box without member: the whole household by prorata, 20.00 / 10.00.
+        self.assertFigures(status, fixed_paid="610.00", fixed_remaining="120.00")
+        self.assertMemberShares(status, alice="516.67", bob="213.33")
+
+    def test_reversed_payment_is_split_at_its_usual_amount(self) -> None:
+        self.earn("2000.00", self.alice)
+        self.earn("1000.00", self.bob)
+        payment = pay_recurring_expense(self.rent, amount=Decimal("610.00"), date=date(2026, 12, 5))
+        reverse_transaction(payment, date=date(2026, 12, 6))
+        status = account_provisioning(self.joint, PERIOD)
+        self.assertMemberShares(status, alice="400.00", bob="200.00")
+
+    def test_fallback_prorata_then_equal_split(self) -> None:
+        status = account_provisioning(self.joint, PERIOD)
+        self.assertMemberShares(status, alice="300.00", bob="300.00")
+        self.earn("3000.00", self.alice, period="2026-11")
+        self.earn("1000.00", self.bob, period="2026-11")
+        status = account_provisioning(self.joint, PERIOD)
+        self.assertMemberShares(status, alice="450.00", bob="150.00")
+
+    def test_account_without_charge_has_zero_shares(self) -> None:
+        status = account_provisioning(make_account(name="Épargne fictive"), PERIOD)
+        self.assertMemberShares(status, alice="0.00", bob="0.00")
+
+    def test_by_account_uses_one_prorata_for_all_accounts(self) -> None:
+        self.earn("1500.00", self.alice)
+        statuses = {s.account: s for s in provisioning_by_account(PERIOD)}
+        self.assertMemberShares(statuses[self.joint], alice="600.00", bob="0.00")
+        for status in statuses.values():
+            with self.subTest(account=str(status.account)):
+                self.assertEqual(sum(status.member_fixed_share.values()), status.fixed_total)

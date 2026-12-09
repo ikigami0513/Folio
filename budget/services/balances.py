@@ -11,7 +11,9 @@ from typing import Any
 from django.db.models import DecimalField, OuterRef, Q, QuerySet, Subquery, Sum
 from django.db.models.functions import Coalesce
 
-from budget.models import BankAccount, Transaction
+from budget.models import BankAccount, HouseholdMember, Transaction
+from budget.services.analytics import fixed_share
+from budget.services.prorata import HouseholdProrata, household_prorata
 from budget.services.recurring import (
     _resolve_period,
     active_recurring_expenses,
@@ -97,8 +99,10 @@ def with_running_balance(
 class AccountProvisioning:
     """Provisioning status of one account for one period (docs/SPEC.md section 4.5).
 
-    Only the three figures read from the database are stored; the others are
-    derived, so they can never disagree with them.
+    Only the figures read from the database are stored; the others are
+    derived, so they can never disagree with them. ``member_fixed_share``
+    splits ``fixed_total`` between the active members (docs/SPEC.md 4.4): what
+    each one should put on the account for its fixed charges of the period.
     """
 
     account: BankAccount
@@ -106,6 +110,7 @@ class AccountProvisioning:
     current_balance: Decimal
     fixed_paid: Decimal
     fixed_remaining: Decimal
+    member_fixed_share: dict[HouseholdMember, Decimal]
 
     @property
     def fixed_total(self) -> Decimal:
@@ -128,6 +133,40 @@ class AccountProvisioning:
         return self.current_balance < self.fixed_remaining
 
 
+def _account_provisioning(
+    account: BankAccount, period: str, prorata: HouseholdProrata
+) -> AccountProvisioning:
+    """Build the status of one account from a validated period and its prorata.
+
+    Payments and unpaid charges are read once, with their members: the same
+    rows give the totals and their split, so the members' shares always add up
+    to ``fixed_total``. Amounts are summed in Python over column values, which
+    Django already rounds to the cent.
+    """
+    payments = list(
+        fixed_payments(period).filter(account=account).prefetch_related("members")
+    )
+    unpaid = list(
+        active_recurring_expenses(period)
+        .filter(account=account, is_paid=False)
+        .prefetch_related("members")
+    )
+    charges = [(-payment.amount, payment.members.all()) for payment in payments]
+    charges += [(charge.amount, charge.members.all()) for charge in unpaid]
+    shares = dict.fromkeys(prorata.weights, ZERO)
+    for amount, members in charges:
+        for member, share in fixed_share(amount, members, prorata).items():
+            shares[member] += share
+    return AccountProvisioning(
+        account=account,
+        period=period,
+        current_balance=current_balance(account),
+        fixed_paid=sum((-payment.amount for payment in payments), ZERO),
+        fixed_remaining=sum((charge.amount for charge in unpaid), ZERO),
+        member_fixed_share=shares,
+    )
+
+
 def account_provisioning(
     account: BankAccount, period: str | None = None
 ) -> AccountProvisioning:
@@ -139,32 +178,25 @@ def account_provisioning(
     the period (``fixed_payments``: not reversed), as a positive amount; a fixed
     expense entered without a linked charge is not planned, so it is ignored.
     ``fixed_remaining`` sums the usual amount of the charges due on the period
-    from this account and not paid yet.
+    from this account and not paid yet. ``member_fixed_share`` splits their
+    total by the household prorata of the period (``analytics.fixed_share``).
 
     A malformed period raises ``ValidationError``; ``None`` is the current month.
     """
     period = _resolve_period(period)
-    paid = _sum_amounts(fixed_payments(period).filter(account=account))
-    remaining = _sum_amounts(
-        active_recurring_expenses(period).filter(account=account, is_paid=False)
-    )
-    return AccountProvisioning(
-        account=account,
-        period=period,
-        current_balance=current_balance(account),
-        fixed_paid=abs(paid),
-        fixed_remaining=remaining,
-    )
+    return _account_provisioning(account, period, household_prorata(period))
 
 
 def provisioning_by_account(period: str | None = None) -> list[AccountProvisioning]:
     """Return the provisioning status of every active account on a period.
 
-    Three small queries per account: a household has a handful of accounts, so
-    a per-account loop stays readable and reuses ``current_balance`` as is.
+    The prorata is computed once for all accounts, then three small queries
+    per account (plus their members): a household has a handful of accounts,
+    so a per-account loop stays readable.
     """
     period = _resolve_period(period)
+    prorata = household_prorata(period)
     return [
-        account_provisioning(account, period)
+        _account_provisioning(account, period, prorata)
         for account in BankAccount.objects.filter(is_active=True)
     ]
