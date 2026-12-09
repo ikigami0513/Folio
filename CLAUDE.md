@@ -124,7 +124,7 @@ Une seule base, un seul `media/`, interface unique : l'admin Django Unfold (`/ad
 
 ## Carte du code
 
-Seuls les éléments du tableau existent. Structure cible restante : `scripts/backup_db.sh`, `docker-compose.yml`. `inventory/` et
+Seuls les éléments du tableau existent. Structure cible restante : `scripts/backup_db.sh`. `inventory/` et
 `projects/` ne sont pas à créer avant la fin de la V1. Ne jamais présenter un élément comme
 existant avant de l'avoir vérifié.
 
@@ -140,6 +140,7 @@ existant avant de l'avoir vérifié.
 | `config/wsgi.py` | Point d'entrée Gunicorn (production) |
 | `gunicorn.conf.py` | Configuration Gunicorn, lue automatiquement depuis la racine : `wsgi_app`, `bind` = `GUNICORN_BIND` (défaut `127.0.0.1:8000`), `workers` = `GUNICORN_WORKERS` (défaut 2), journaux sur stdout / stderr, `control_socket_disable = True` (pas de socket `gunicornc`) ; ne lit pas `.env` |
 | `Dockerfile` | Image de production (choix : `docs/SPEC.md` section 2) : `ARG PYTHON_IMAGE` (`docker.io/library/python:3.15-slim-trixie`, nom complet pour Podman) partagé par les deux étapes ; étape `build` : Poetry 2.4.3, `poetry install --only main` dans `/app/.venv` ; image finale : `.venv` recopié, `ENV` `PATH`, `DATABASE_PATH=/data/db/db.sqlite3`, `MEDIA_ROOT=/data/media`, `GUNICORN_BIND=0.0.0.0:8000`, utilisateur `folio` (UID 1000, sans dossier personnel) propriétaire de `/data/db` et `/data/media` seulement, code à root, `collectstatic` à la construction avec une `SECRET_KEY` factice limitée à la commande, `ENTRYPOINT` `sh scripts/entrypoint.sh`, `CMD ["gunicorn"]` ; ni `VOLUME` ni `HEALTHCHECK` |
+| `docker-compose.yml` | Lancement de production (choix : `docs/SPEC.md` section 2) : `name: folio` (volumes `folio_db`, `folio_media` quel que soit le dossier), service `folio` (`build: .`, image `localhost/folio:latest`, `env_file: .env`, port `${FOLIO_HOST:-127.0.0.1}:${FOLIO_PORT:-8000}:8000`, volumes nommés `db:/data/db` et `media:/data/media`, `restart: unless-stopped`) ; `FOLIO_HOST` / `FOLIO_PORT` documentés dans `.env.example`, qui interdit aussi `DATABASE_PATH` / `MEDIA_ROOT` dans le `.env` du serveur |
 | `.dockerignore` | Exclut du contexte de construction `.env`, la base, `media/`, `backups/`, `.venv/`, `staticfiles/`, les fichiers générés et la documentation (cache de couches préservé) |
 | `scripts/entrypoint.sh` | Démarrage du conteneur : `set -eu`, `migrate --noinput`, puis `exec "$@"` (Gunicorn en PID 1, reçoit `SIGTERM`) ; appelé par `sh`, sans droit d'exécution requis |
 | `common/` | Paquet Python sans modèle, **hors `INSTALLED_APPS`** : `validators.py` (`validate_period`, `PERIOD_FORMAT_MESSAGE`), partagé par toutes les apps |
@@ -240,6 +241,7 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - Statiques de production : `poetry run python manage.py collectstatic --noinput` (vers `staticfiles/`).
 - Serveur de production en local (après `collectstatic`) : `DEBUG=False GUNICORN_BIND=127.0.0.1:8001 poetry run gunicorn` ; une variable d'environnement l'emporte sur `.env`.
 - Image : `podman build -t folio:dev .` ; essai sans volume : `podman run -d --name folio-test -p 127.0.0.1:8002:8000 -e SECRET_KEY=test-only-key folio:dev`, puis `podman logs folio-test`, `curl -sI http://127.0.0.1:8002/admin/` (302), `podman stop folio-test` (moins d'une seconde) et `podman rm folio-test`.
+- Compose (podman-compose 1.6.0 derrière `podman compose`) : `FOLIO_PORT=8002 podman compose up -d --build` (variable à redonner à chaque `up`, sinon port 8000), `podman compose logs folio`, `podman compose exec folio python manage.py ...`, `podman compose down` (garde les volumes `folio_db` / `folio_media`) ; utilisateur fictif sans saisie : `podman compose exec -e DJANGO_SUPERUSER_PASSWORD=... folio python manage.py createsuperuser --noinput --username ... --email ...`.
 - Lecture d'un `PRAGMA` sur la vraie base (pas de CLI `sqlite3`) :
   `poetry run python manage.py shell -c "from django.db import connection
   with connection.cursor() as c: c.execute('PRAGMA journal_mode'); print(c.fetchone())"`.
@@ -299,6 +301,8 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - **Gunicorn ≥ 25.1 ouvre un socket de contrôle** dans `$XDG_RUNTIME_DIR` ou `$HOME/.gunicorn/` : sans dossier personnel (utilisateur `folio` de l'image), `ERROR Control server error: Permission denied` à chaque démarrage ; désactivé par `control_socket_disable` dans `gunicorn.conf.py`.
 - **`collectstatic` : « 3 skipped due to conflict »** est normal : trois JS de `admin/` fournis aussi par Unfold, dont la version gagne (en tête de `INSTALLED_APPS`).
 - **Journaux du conteneur** : le processus principal de Gunicorn écrit en UTC, les workers (Django) en heure de Paris ; pas de `TZ` dans l'image pour l'instant.
+- **`podman compose down -v`** supprime aussi les volumes `folio_db` et `folio_media`, donc la base et les fichiers : réservé aux essais locaux, jamais sur le serveur.
+- **`podman compose`** écrit sur stderr la bannière « Executing external compose provider » à chaque appel ; pour lire une sortie dans un script, rediriger `2>/dev/null`. Le conteneur s'appelle `folio_folio_1` (nommage de podman-compose ; Docker Compose dirait `folio-folio-1`) : toujours viser le service (`exec folio`), pas le nom du conteneur.
 - **`migrate` est bloqué par le filtre de permissions** de Claude Code : l'auteur le tape avec
   `! poetry run python manage.py migrate`.
 - **`createsuperuser` est interactif** : Claude ne peut pas le lancer ; l'auteur le tape

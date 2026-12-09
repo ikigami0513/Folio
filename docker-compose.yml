@@ -1,0 +1,32 @@
+# Folio in production: one container, data in two named volumes.
+# Read by `docker compose` and by `podman compose` (podman-compose provider).
+#
+# Variables in ${...} are substituted from the shell or from the .env file next to
+# this one; env_file below also passes that same .env into the container (Django settings).
+
+# Fixed project name: volumes are always folio_db and folio_media,
+# whatever the name of the folder this file sits in (the backup script relies on it).
+name: folio
+
+services:
+  folio:
+    # Built from the Dockerfile when missing; `up --build` rebuilds after a code change.
+    build: .
+    image: localhost/folio:latest
+    # The image holds no .env (.dockerignore): secrets and hosts come from here.
+    env_file: .env
+    ports:
+      # Loopback by default: reached through `tailscale serve` (HTTPS) on the host.
+      # Set FOLIO_HOST to the machine's Tailscale IP to publish plain HTTP there instead.
+      - "${FOLIO_HOST:-127.0.0.1}:${FOLIO_PORT:-8000}:8000"
+    volumes:
+      # Whole folders: SQLite in WAL mode writes db.sqlite3-wal and -shm next to the base.
+      - db:/data/db
+      - media:/data/media
+    restart: unless-stopped
+
+# Named volumes (not host folders): a new one takes the image's folder owner (folio,
+# UID 1000), which a host folder would not under rootless Podman, and needs no SELinux label.
+volumes:
+  db:
+  media:
