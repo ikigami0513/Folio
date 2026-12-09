@@ -84,14 +84,15 @@ section 7.
 
 ### 8. Services : alerte d'approvisionnement (`balances.py`)
 
-- [ ] Par compte actif et par période : `current_balance`, `fixed_total`, `fixed_paid`, `fixed_remaining`, `projected_balance`, `shortfall`, `has_warning`, `member_fixed_share`
-- [ ] Tests axe 4 (alertes) : `shortfall` exact, `has_warning` vrai seulement si `current_balance < fixed_remaining`, faux à l'égalité
+- [x] Par compte actif et par période : `current_balance`, `fixed_total`, `fixed_paid`, `fixed_remaining`, `projected_balance`, `shortfall`, `has_warning`
+- [x] Tests axe 4 (alertes) : `shortfall` exact, `has_warning` vrai seulement si `current_balance < fixed_remaining`, faux à l'égalité
 
 ### 9. Services : prorata et répartition (`prorata.py`, `analytics.py`)
 
 - [ ] Prorata de la période : revenus actifs, revenu partagé divisé entre ses membres, transactions annulées et types `OPENING_BALANCE` / `INTERNAL_TRANSFER` / `REVERSAL` exclus
 - [ ] Repli sur la dernière période antérieure avec revenus (période source renvoyée), puis partage égal si aucune
 - [ ] Répartition : charges fixes (payées + à payer) au prorata si plusieurs membres, variables à parts égales, 100 % si un seul membre ; reste à vivre par membre
+- [ ] `member_fixed_share` de l'alerte d'approvisionnement (`balances.py`) : part des charges fixes de chaque compte par membre, au prorata de la période
 - [ ] Arrondis en `ROUND_HALF_UP` ; la somme des parts égale le total au centime près
 - [ ] Tests axe 5 : deux revenus + un revenu partagé, un seul membre avec revenu (100 % / 0 %), aucun revenu sur le mois avec repli, aucun revenu dans toute la base
 - [ ] Tests axe 3 complétés : un virement n'a aucun effet sur le prorata ni sur la répartition de la période

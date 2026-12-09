@@ -4,6 +4,7 @@ No model stores a balance (docs/SPEC.md section 4.1): every figure is the sum of
 ledger rows, computed by the database when asked. These functions only read;
 they never write and need no ``transaction.atomic()``.
 """
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -11,6 +12,11 @@ from django.db.models import DecimalField, OuterRef, Q, QuerySet, Subquery, Sum
 from django.db.models.functions import Coalesce
 
 from budget.models import BankAccount, Transaction
+from budget.services.recurring import (
+    _resolve_period,
+    active_recurring_expenses,
+    fixed_payments,
+)
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -36,6 +42,17 @@ def _cents() -> _CentsField:
     return _CentsField(max_digits=10, decimal_places=2)
 
 
+def _sum_amounts(queryset: QuerySet[Any]) -> Decimal:
+    """Sum the ``amount`` column of a queryset, rounded to the cent, ``0.00`` if empty.
+
+    One expression for every total of this module, so each one gets the same
+    ``Coalesce`` (never ``None``) and the same rounding of SQLite's float sums.
+    """
+    return queryset.aggregate(
+        total=Coalesce(Sum("amount"), ZERO, output_field=_cents())
+    )["total"]
+
+
 def current_balance(account: BankAccount) -> Decimal:
     """Return the balance of an account: the sum of all its ledger rows.
 
@@ -44,9 +61,7 @@ def current_balance(account: BankAccount) -> Decimal:
     be excluded. An account without any row has a balance of ``0.00``, never
     ``None``.
     """
-    return Transaction.objects.filter(account=account).aggregate(
-        total=Coalesce(Sum("amount"), ZERO, output_field=_cents())
-    )["total"]
+    return _sum_amounts(Transaction.objects.filter(account=account))
 
 
 def with_running_balance(
@@ -76,3 +91,80 @@ def with_running_balance(
     return queryset.annotate(
         running_balance=Subquery(running_total, output_field=_cents())
     )
+
+
+@dataclass(frozen=True)
+class AccountProvisioning:
+    """Provisioning status of one account for one period (docs/SPEC.md section 4.5).
+
+    Only the three figures read from the database are stored; the others are
+    derived, so they can never disagree with them.
+    """
+
+    account: BankAccount
+    period: str
+    current_balance: Decimal
+    fixed_paid: Decimal
+    fixed_remaining: Decimal
+
+    @property
+    def fixed_total(self) -> Decimal:
+        """Fixed charges of the period on this account: paid (actual amounts) + remaining."""
+        return self.fixed_paid + self.fixed_remaining
+
+    @property
+    def projected_balance(self) -> Decimal:
+        """Balance once every remaining charge of the period is debited."""
+        return self.current_balance - self.fixed_remaining
+
+    @property
+    def shortfall(self) -> Decimal:
+        """Amount to transfer to the account so it covers its remaining charges."""
+        return max(ZERO, self.fixed_remaining - self.current_balance)
+
+    @property
+    def has_warning(self) -> bool:
+        """True when the balance does not cover the remaining charges (equality is enough)."""
+        return self.current_balance < self.fixed_remaining
+
+
+def account_provisioning(
+    account: BankAccount, period: str | None = None
+) -> AccountProvisioning:
+    """Compare an account's current balance with its fixed charges left to pay.
+
+    ``current_balance`` is the balance now, whatever the period: the alert says
+    whether the money on the account today covers what remains to be debited.
+    ``fixed_paid`` sums the payments of charges debited from this account on
+    the period (``fixed_payments``: not reversed), as a positive amount; a fixed
+    expense entered without a linked charge is not planned, so it is ignored.
+    ``fixed_remaining`` sums the usual amount of the charges due on the period
+    from this account and not paid yet.
+
+    A malformed period raises ``ValidationError``; ``None`` is the current month.
+    """
+    period = _resolve_period(period)
+    paid = _sum_amounts(fixed_payments(period).filter(account=account))
+    remaining = _sum_amounts(
+        active_recurring_expenses(period).filter(account=account, is_paid=False)
+    )
+    return AccountProvisioning(
+        account=account,
+        period=period,
+        current_balance=current_balance(account),
+        fixed_paid=abs(paid),
+        fixed_remaining=remaining,
+    )
+
+
+def provisioning_by_account(period: str | None = None) -> list[AccountProvisioning]:
+    """Return the provisioning status of every active account on a period.
+
+    Three small queries per account: a household has a handful of accounts, so
+    a per-account loop stays readable and reuses ``current_balance`` as is.
+    """
+    period = _resolve_period(period)
+    return [
+        account_provisioning(account, period)
+        for account in BankAccount.objects.filter(is_active=True)
+    ]

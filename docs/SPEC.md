@@ -160,15 +160,15 @@ Pour une `period` donnée :
 * **Reste à vivre par membre** : `income_m - fixed_share_m - variable_share_m`.
 
 ### 4.5 Alerte d'Approvisionnement par Compte (`balances.py`)
-Pour chaque `BankAccount` actif et une `period` donnée :
-* `current_balance` : solde réel actuel calculé via `SUM(amount)`.
-* `fixed_total` : somme des charges fixes prévues sur ce compte pour `period` (payées + non payées).
-* `fixed_paid` : somme (en valeur absolue) des `EXPENSE_FIXED` déjà payées sur ce compte pour `period`.
-* `fixed_remaining` : somme des `RecurringExpense` non encore payées sur ce compte pour `period`.
+Pour chaque `BankAccount` actif et une `period` donnée (`account_provisioning(account, period=None)`, `provisioning_by_account(period=None)` : objet `AccountProvisioning` immuable ; période `None` = mois courant, mal formée → `ValidationError`) :
+* `current_balance` : solde réel actuel calculé via `SUM(amount)`, quelle que soit la période demandée (pour une période passée, le solde d'aujourd'hui est comparé aux charges de ce mois restées non pointées).
+* `fixed_total` : `fixed_paid + fixed_remaining` (montants réellement payés, éventuellement de remplacement, + montants usuels des charges restant à payer).
+* `fixed_paid` : somme (en valeur absolue) des paiements de charges de `fixed_payments(period)` (section 4.2 : `EXPENSE_FIXED` liés à une charge, non annulés) débités de ce compte (`Transaction.account`). Une `EXPENSE_FIXED` saisie sans charge liée n'est pas prévue : elle n'est pas comptée.
+* `fixed_remaining` : somme des `amount` des `RecurringExpense` actives sur `period` (section 4.2), prélevées sur ce compte et non encore payées (`is_paid=False`).
 * `projected_balance` : `current_balance - fixed_remaining`.
 * `shortfall` (**À approvisionner**) : `max(Decimal("0.00"), fixed_remaining - current_balance)`.
 * `has_warning` : `True` si `current_balance < fixed_remaining` (`shortfall > 0`).
-* `member_fixed_share` : part des charges fixes de ce compte revenant à chaque membre (utile pour savoir combien chacun doit virer sur le Compte Joint).
+* `member_fixed_share` : part des charges fixes de ce compte revenant à chaque membre (utile pour savoir combien chacun doit virer sur le Compte Joint), répartie comme en section 4.4 ; implémentée avec `prorata.py`, dont elle dépend.
 
 ### 4.6 Export du Dossier de Preuve (déplacé)
 * `build_documents_zip()` vit dans `documents/services/exports.py` (`docs/ARCHITECTURE_MASTER.md` section 5.2) ; `budget` ne fait que lui passer un `QuerySet` de documents.
@@ -296,3 +296,4 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 | 2026-12-09 | **Solde progressif par sous-requête corrélée** (`with_running_balance`, `Subquery` / `OuterRef`) au lieu de la window function (sections 4.1, 5.2 et 6 axe 2 modifiées ; point ouvert n° 5 tranché, texte condensé en un renvoi au journal) | Le `WHERE` SQL s'applique avant les fenêtres : avec une window function, la colonne « Solde après opération » de l'admin serait fausse dès qu'un filtre (période, type) écarte des lignes antérieures. Coût accepté : une sous-requête par ligne affichée, négligeable à l'échelle d'un foyer avec la pagination (index composé `(account, date, id)` possible plus tard) |
 | 2026-12-09 | **Charge active sur la période** comparée au mois (section 4.2 précisée) : l'intervalle `[start_date, end_date]` chevauche le mois de la période ; « payée » lue dans le grand livre (`fixed_payments`), jamais stockée sur la charge | Une période est un mois : une charge qui commence ou finit en cours de mois est due ce mois-là ; un état « payée » stocké devrait être remis à zéro chaque mois et après chaque contre-passation |
 | 2026-12-09 | **`pay_recurring_expense`** (section 4.2 modifiée) : montant de remplacement strictement positif au lieu de `-abs(...)` ; pointage refusé hors période active ; période par défaut = mois de la date ; double pointage contrôlé en base sous verrou `IMMEDIATE` | Cohérent avec `create_transaction` (signe saisi signalé, pas corrigé) ; une charge désactivée ou terminée n'apparaît dans aucune liste et ne doit pas être pointée par erreur ; une contrainte `UNIQUE` ne peut pas lire l'état « annulé » porté par le `REVERSAL` |
+| 2026-12-09 | **Alerte d'approvisionnement** (section 4.5 précisée) : `fixed_total` = `fixed_paid + fixed_remaining` ; `fixed_paid` lu par `fixed_payments` sur le compte débité, sans les `EXPENSE_FIXED` hors charge ; `current_balance` = solde actuel quelle que soit la période ; `member_fixed_share` reporté à l'étape du prorata (ROADMAP section 9) | Le total reflète les montants réellement payés (facture variable) ; une seule définition de « payée » dans le projet ; l'alerte est en temps réel (principe 4) ; la part par membre dépend du prorata de la section 4.3, pas encore écrit |
