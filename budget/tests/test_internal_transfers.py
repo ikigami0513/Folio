@@ -16,6 +16,7 @@ from budget.models import (
     Transaction,
     TransactionType,
 )
+from budget.services.balances import current_balance
 from budget.services.transactions import (
     TRANSFER_SAME_ACCOUNT_MESSAGE,
     create_internal_transfer,
@@ -26,13 +27,6 @@ from budget.services.transactions import (
 from budget.tests.factories import make_account
 
 DAY = date(2026, 12, 8)
-
-
-def balance(account: BankAccount) -> Decimal:
-    """Sum of the account's ledger rows (balances.py does not exist yet)."""
-    return sum(
-        (t.amount for t in Transaction.objects.filter(account=account)), Decimal("0.00")
-    )
 
 
 def income_and_expense_totals(period: str) -> tuple[Decimal, Decimal]:
@@ -93,8 +87,8 @@ class InternalTransferTests(TestCase):
 
     def test_exact_impact_on_both_balances(self) -> None:
         self.transfer()
-        self.assertEqual(balance(self.checking), Decimal("700.00"))
-        self.assertEqual(balance(self.savings), Decimal("350.00"))
+        self.assertEqual(current_balance(self.checking), Decimal("700.00"))
+        self.assertEqual(current_balance(self.savings), Decimal("350.00"))
 
     def test_no_impact_on_incomes_and_expenses(self) -> None:
         create_transaction(
@@ -138,7 +132,7 @@ class InternalTransferTests(TestCase):
         debit, credit = self.transfer()
         reversals = reverse_transaction(debit)
         self.assertEqual(len(reversals), 2)
-        self.assertEqual(balance(self.checking), Decimal("1000.00"))
-        self.assertEqual(balance(self.savings), Decimal("50.00"))
+        self.assertEqual(current_balance(self.checking), Decimal("1000.00"))
+        self.assertEqual(current_balance(self.savings), Decimal("50.00"))
         for leg in (debit, credit):
             self.assertTrue(Transaction.objects.filter(reversed_transaction=leg).exists())

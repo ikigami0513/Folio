@@ -71,9 +71,9 @@ section 7.
 
 ### 6. Services : soldes (`budget/services/balances.py`)
 
-- [ ] `current_balance(account)` = somme de toutes ses transactions, `Decimal("0.00")` si aucune
-- [ ] Solde progressif par ligne, ordonné par `date` puis `id`, juste même quand la liste est filtrée (point ouvert n° 5)
-- [ ] Tests axe 2 : comptes ouverts à `0.00`, en positif et en négatif ; solde progressif juste avec une opération antidatée saisie après coup
+- [x] `current_balance(account)` = somme de toutes ses transactions, `Decimal("0.00")` si aucune
+- [x] Solde progressif par ligne, ordonné par `date` puis `id`, juste même quand la liste est filtrée (point ouvert n° 5)
+- [x] Tests axe 2 : comptes ouverts à `0.00`, en positif et en négatif ; solde progressif juste avec une opération antidatée saisie après coup
 
 ### 7. Services : charges fixes (`budget/services/recurring.py`)
 

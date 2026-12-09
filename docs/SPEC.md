@@ -129,7 +129,7 @@ Le modèle `Document` n'appartient plus à `budget` : c'est l'app agnostique `do
   $$\text{current\_balance}(a) = \sum_{t \in \text{Transaction}(account=a)} t.\text{amount}$$
   *(Inclut automatiquement `OPENING_BALANCE`, `INCOME`, `EXPENSE_*`, `INTERNAL_TRANSFER` et `REVERSAL`.)*
 * **Solde progressif par ligne (affichage historique)** :
-  Calculé à la volée via `Window(expression=Sum("amount"), partition_by=[F("account")], order_by=[F("date").asc(), F("id").asc()])`.
+  `with_running_balance(queryset=None)` annote chaque ligne d'un `running_balance` : le solde de son compte après elle, les lignes d'un compte étant ordonnées par `date` puis `id` (une opération antidatée saisie après coup se place à sa date). Calculé par une **sous-requête corrélée** (`Subquery` / `OuterRef`) qui somme, sur tout le compte, les lignes antérieures ou égales (`date < d` ou `date = d` et `id <= i`), et non par une window function : le `WHERE` SQL s'applique avant les fenêtres, si bien qu'une liste filtrée (période, type, catégorie) perdrait les lignes antérieures. Les filtres ajoutés au `QuerySet` renvoyé (ceux de l'admin) ne changent donc jamais les chiffres.
 
 ### 4.2 Charges Fixes du Mois & Pointage (`recurring.py`)
 Pour une `period` (`YYYY-MM`, par défaut le mois calendaire courant) :
@@ -201,7 +201,7 @@ Sélecteur de période (`?period=YYYY-MM`, par défaut le mois en cours) avec 5 
 
 ### 5.2 Vues d'Administration Unfold
 * **`TransactionAdmin`** (lecture + ajout uniquement, jamais de modification/suppression) :
-  * Affichage de la colonne calculée **Solde après opération** (window function) et d'une colonne **Justificatifs** affichant les liens vers les `documents.Document` liés + une action **« + Joindre un justificatif »** (dépôt d'un document pré-rempli avec `period = tx.period`, puis rattachement par le service, sans modifier la transaction).
+  * Affichage de la colonne calculée **Solde après opération** (`with_running_balance`, sous-requête corrélée juste même avec les filtres actifs) et d'une colonne **Justificatifs** affichant les liens vers les `documents.Document` liés + une action **« + Joindre un justificatif »** (dépôt d'un document pré-rempli avec `period = tx.period`, puis rattachement par le service, sans modifier la transaction).
   * Filtres : `period`, `account`, `transaction_type`, `category`, présence d'annulation, présence de justificatif (`documents__isnull`).
   * Action en masse / bouton ligne : **« Annuler par contre-passation »** (crée le `REVERSAL`).
   * Formulaire d'ajout ergonomique : saisie du montant en positif autorisée avec conversion automatique du signe selon le type choisi.
@@ -221,7 +221,7 @@ Sélecteur de période (`?period=YYYY-MM`, par défaut le mois en cours) avec 5 
 
 Couvrir dans `budget/tests/` :
 1. **Immutabilité** : vérifier que `save()` (update), `delete()`, `QuerySet.update()` et `QuerySet.delete()` échouent systématiquement sur `Transaction`.
-2. **Soldes & `OPENING_BALANCE`** : compte démarrant à `0.00`, positif et négatif ; calcul du solde courant et de la window function de solde progressif même avec une opération antidatée.
+2. **Soldes & `OPENING_BALANCE`** : compte démarrant à `0.00`, positif et négatif ; calcul du solde courant et du solde progressif, juste même avec une opération antidatée et sur une liste filtrée par période.
 3. **Virements internes** : vérification de la création atomique des deux jambes `-X` / `+X`, impact exact sur les deux comptes, impact nul sur les revenus/dépenses du mois, et contre-passation simultanée des deux jambes.
 4. **Charges fixes & alertes d'approvisionnement** : pointage d'une charge fixe, rejet d'un double pointage, réactivation après contre-passation, calcul exact de `shortfall` et déclenchement de `has_warning` lorsque `current_balance < fixed_remaining`.
 5. **Prorata** : cas 2 revenus + revenu partagé, cas 1 seul membre avec revenu (`100 % / 0 %`), et cas `0 €` de revenu sur le mois courant avec repli sur le dernier mois connu.
@@ -266,9 +266,7 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 2. ~~Modèle utilisateur personnalisé~~ : tranché le 2026-12-08 (voir le journal).
 3. ~~`Transaction.recurring_expense` en `SET_NULL`~~ : tranché le 2026-12-08 (voir le journal).
 4. ~~`Transaction.members` (M2M)~~ : tranché le 2026-12-08 (voir le journal).
-5. **Solde progressif et filtres** : une window function est calculée **après** le `WHERE` ;
-   filtrer la liste par `period` fausserait le « Solde après opération ». Proposition : une
-   sous-requête corrélée (`Subquery` / `OuterRef`) sur tout le compte, insensible aux filtres.
+5. ~~Solde progressif et filtres~~ : tranché le 2026-12-09 (voir le journal).
 6. **Docker ou Podman** : la machine de développement n'a que Podman 6.2.1 ; à vérifier sur le
    serveur. Les fichiers restent compatibles avec les deux (`docker-compose.yml`).
 7. **Script de sauvegarde** : le CLI `sqlite3` est absent de la machine et des images Python
@@ -295,3 +293,4 @@ jamais supprimée ni condensée sans entrée dans ce journal.
 | 2026-12-09 | **`reverse_transaction`** (section 4.7 complétée) : période de l'original, date du jour par défaut, libellé préfixé « Annulation : », contrôle « déjà annulée » en base sur tout le groupe d'un virement au lieu de `hasattr(tx, "reversal")` (section 3.5, contrainte 2), membres / catégorie / `transfer_group_id` non copiés | `hasattr` lit un cache d'instance qui peut être périmé (autre onglet, autre jambe du virement) ; la période d'origine corrige les chiffres du mois concerné ; un `transfer_group_id` copié mêlerait les contre-passations aux jambes |
 | 2026-12-09 | **`create_opening_balance`** (section 4.7 complétée) : unicité du solde initial non annulé contrôlée dans le service, sous verrou `IMMEDIATE`, recréation permise après contre-passation | Une contrainte `UNIQUE` conditionnelle interdirait de recréer le solde après annulation, car l'état « annulé » est porté par une autre ligne |
 | 2026-12-09 | **`create_internal_transfer`** (sections 3.5 contrainte 3 et 4.7 modifiées) : montant saisi strictement positif, refusé sinon, au lieu de `-abs(amount)` ; comptes distincts ; jambes sans membres | Cohérent avec `create_transaction` : un signe négatif saisi est signalé, pas corrigé en silence ; les calculs ignorent les virements |
+| 2026-12-09 | **Solde progressif par sous-requête corrélée** (`with_running_balance`, `Subquery` / `OuterRef`) au lieu de la window function (sections 4.1, 5.2 et 6 axe 2 modifiées ; point ouvert n° 5 tranché, texte condensé en un renvoi au journal) | Le `WHERE` SQL s'applique avant les fenêtres : avec une window function, la colonne « Solde après opération » de l'admin serait fausse dès qu'un filtre (période, type) écarte des lignes antérieures. Coût accepté : une sous-requête par ligne affichée, négligeable à l'échelle d'un foyer avec la pagination (index composé `(account, date, id)` possible plus tard) |
