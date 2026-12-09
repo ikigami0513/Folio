@@ -62,12 +62,12 @@ section 7.
 
 ### 5. Services : transactions (`budget/services/transactions.py`)
 
-- [ ] `create_transaction` : saisie d'un montant positif acceptée, signe appliqué selon le type ; `INTERNAL_TRANSFER` et `REVERSAL` refusés par ce chemin
-- [ ] `create_opening_balance` : montant négatif, nul ou positif ; refus d'un second `OPENING_BALANCE` non annulé sur le même compte
-- [ ] `create_internal_transfer` : deux jambes `-X` / `+X` atomiques, même `transfer_group_id`, comptes source et destination différents, montant > 0
-- [ ] `reverse_transaction` : crée le `REVERSAL` ; annule les deux jambes d'un virement dans un seul `transaction.atomic()` ; refuse une transaction déjà annulée ou de type `REVERSAL`
-- [ ] Tests axe 3 (virements) : deux jambes créées ou aucune, impact exact sur les deux soldes, impact nul sur revenus et dépenses du mois, contre-passation des deux jambes
-- [ ] Test : `OPENING_BALANCE` annulé puis recréé accepté
+- [x] `create_transaction` : saisie d'un montant positif acceptée (nul ou négatif refusé), signe appliqué selon le type ; `OPENING_BALANCE`, `INTERNAL_TRANSFER` et `REVERSAL` refusés par ce chemin
+- [x] `create_opening_balance` : montant négatif, nul ou positif ; refus d'un second `OPENING_BALANCE` non annulé sur le même compte
+- [x] `create_internal_transfer` : deux jambes `-X` / `+X` atomiques, même `transfer_group_id`, comptes source et destination différents, montant > 0
+- [x] `reverse_transaction` : crée le `REVERSAL` ; annule les deux jambes d'un virement dans un seul `transaction.atomic()` ; refuse une transaction déjà annulée ou de type `REVERSAL`
+- [x] Tests axe 3 (virements) : deux jambes créées ou aucune, impact exact sur les deux soldes, impact nul sur revenus et dépenses du mois, contre-passation des deux jambes
+- [x] Test : `OPENING_BALANCE` annulé puis recréé accepté
 
 ### 6. Services : soldes (`budget/services/balances.py`)
 
@@ -94,6 +94,7 @@ section 7.
 - [ ] Répartition : charges fixes (payées + à payer) au prorata si plusieurs membres, variables à parts égales, 100 % si un seul membre ; reste à vivre par membre
 - [ ] Arrondis en `ROUND_HALF_UP` ; la somme des parts égale le total au centime près
 - [ ] Tests axe 5 : deux revenus + un revenu partagé, un seul membre avec revenu (100 % / 0 %), aucun revenu sur le mois avec repli, aucun revenu dans toute la base
+- [ ] Tests axe 3 complétés : un virement n'a aucun effet sur le prorata ni sur la répartition de la période
 
 ### 10. Fin de la soirée 1
 
