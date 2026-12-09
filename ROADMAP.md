@@ -147,7 +147,7 @@ section 7.
 
 - [x] `config/wsgi.py` servi par Gunicorn ; WhiteNoise sert les statiques après `collectstatic`
 - [x] Médias servis aux seuls utilisateurs connectés
-- [ ] `Dockerfile` : utilisateur non root, dépendances installées par Poetry, `migrate` et `collectstatic` au démarrage
+- [x] `Dockerfile` : utilisateur non root, dépendances installées par Poetry, `collectstatic` à la construction, `migrate` au démarrage
 - [ ] `docker-compose.yml` : volumes persistants pour la base et `media/`, `.env` lu, port exposé pour Tailscale
 - [ ] Le conteneur démarre, `/admin/` répond, les données survivent à un `down` puis `up`
 - [ ] `scripts/backup_db.sh` : sauvegarde à chaud de la base (point ouvert n° 7) et archive de `media/` dans un dossier horodaté

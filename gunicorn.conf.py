@@ -20,3 +20,7 @@ workers = int(os.environ.get("GUNICORN_WORKERS", "2"))
 # Access and error logs on stdout / stderr, collected by the container runtime.
 accesslog = "-"
 errorlog = "-"
+
+# No runtime control socket (gunicornc): restarts go through the container runtime,
+# and the unprivileged container user has no home folder to hold it.
+control_socket_disable = True

@@ -1,0 +1,28 @@
+# Build context filter: anything listed here never reaches the image.
+# Unlike .gitignore, a pattern only matches at the root unless prefixed with **/.
+
+# Secrets, real data and the local environment: never in an image layer
+.env
+**/*.sqlite3
+**/*.sqlite3-*
+media/
+backups/
+.venv/
+staticfiles/
+
+# Generated files
+**/__pycache__/
+**/*.py[cod]
+.coverage
+htmlcov/
+
+# Not needed at runtime: excluded so editing them does not invalidate the build cache
+.git/
+.gitignore
+.dockerignore
+Dockerfile
+docker-compose.yml
+docs/
+CLAUDE.md
+ROADMAP.md
+README.md
