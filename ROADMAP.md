@@ -151,7 +151,7 @@ section 7.
 - [x] `docker-compose.yml` : volumes persistants pour la base et `media/`, `.env` lu, port exposé pour Tailscale
 - [x] Le conteneur démarre, `/admin/` répond, les données survivent à un `down` puis `up`
 - [x] `scripts/backup_db.sh` : sauvegarde à chaud de la base (point ouvert n° 7) et archive de `media/` dans un dossier horodaté
-- [ ] Restauration testée : une sauvegarde rechargée dans un conteneur neuf retrouve soldes et documents
+- [x] Restauration testée : une sauvegarde rechargée dans un conteneur neuf retrouve soldes et documents
 
 ### 16. Recette V1
 
