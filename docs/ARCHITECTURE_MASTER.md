@@ -477,6 +477,11 @@ au stock `inventory` et ressources documentaires via `documents`.
   4. *(Extension 1)* *Inventaire & Stock* (`inventory`)
   5. *(Extension 2)* *Projets & Chantiers* (`projects`)
   6. *Administration* (`accounts`, paramètres)
+
+  En place depuis le 2026-12-09 (`config/navigation.py`, nommé par son chemin d'import dans
+  `UNFOLD["SIDEBAR"]["navigation"]`) : groupes 1, 2, 3 et 6 ; *Finances* liste aussi la page
+  « Nouveau virement interne ». Chaque entrée n'est montrée qu'aux utilisateurs qui peuvent
+  ouvrir sa page. Les entrées 4 et 5 s'ajouteront avec leurs apps.
 * **Dashboard modulaire (`UNFOLD["DASHBOARD_CALLBACK"]`)** : assemble
   `get_budget_dashboard_context(request)`, puis à terme
   `get_inventory_dashboard_context(request)` et `get_projects_dashboard_context(request)`
@@ -498,6 +503,7 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 |---|---|---|
 | 2026-12-08 | Document maître importé dans `docs/ARCHITECTURE_MASTER.md` | Passage de Folio à une suite en monolithe modulaire (`accounts` → `documents` → `budget` / `inventory` → `projects`) |
 | 2026-12-08 | Section 2 : Python 3.12+ / Django 5.x remplacés par **Python 3.15 / Django 6.x** ; outil de sauvegarde renvoyé au point ouvert n° 7 de `docs/SPEC.md` | Décisions déjà prises dans `docs/SPEC.md` (Django 5.x ne prend pas en charge Python 3.15 ; CLI `sqlite3` absent) |
+| 2026-12-09 | Section 9 : menu latéral écrit dans `config/navigation.py` (groupes Vue d'ensemble, Finances, Coffre documentaire, Administration ; extensions absentes) | Unfold remplace tout son menu automatique dès qu'une entrée est déclarée : l'entrée « Nouveau virement interne » (ROADMAP section 13) imposait le menu complet |
 | 2026-12-08 | Section 6 (`budget`) **condensée** en un renvoi à `docs/SPEC.md` et la liste des changements | Le texte importé recopiait une version antérieure de la spec : `HouseholdMember.user` en `CASCADE` (décidé : `PROTECT`), `Transaction.recurring_expense` en `SET_NULL` (décidé : `PROTECT`), `Transaction.members` sans table `TransactionMember`. Une seule source évite les contradictions |
 | 2026-12-08 | Section 10 du texte importé (« Consignes immédiates pour Claude Code ») non reprise ; remplacée par les points ouverts | Consignes ponctuelles de la session d'import, exécutées ce jour |
 | 2026-12-08 | Section 8.1 : précision que `ForeignKey(User)` désigne `settings.AUTH_USER_MODEL` | Convention du projet (`CLAUDE.md`) |

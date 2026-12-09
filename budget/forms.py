@@ -7,10 +7,12 @@ from decimal import Decimal
 from typing import Any
 
 from django import forms
+from django.utils import timezone
 from unfold.widgets import (
     UnfoldAdminCheckboxSelectMultipleWidget,
     UnfoldAdminDecimalFieldWidget,
     UnfoldAdminFileFieldWidget,
+    UnfoldAdminSelectWidget,
     UnfoldAdminSingleDateWidget,
     UnfoldAdminTextareaWidget,
     UnfoldAdminTextInputWidget,
@@ -25,6 +27,7 @@ from budget.models import (
 from budget.services.transactions import (
     ENTRY_TYPES,
     OPENING_BALANCE_EXISTS_MESSAGE,
+    TRANSFER_SAME_ACCOUNT_MESSAGE,
     has_opening_balance,
 )
 from documents.models import Document
@@ -160,3 +163,60 @@ class TransactionDocumentForm(forms.ModelForm):
             "tags": UnfoldAdminCheckboxSelectMultipleWidget,
             "notes": UnfoldAdminTextareaWidget,
         }
+
+
+class InternalTransferForm(forms.Form):
+    """Entry form of an internal transfer; both legs are written by ``create_internal_transfer``.
+
+    A plain Form, not a ModelForm: a transfer is two ledger rows, which no
+    single model instance describes, and nothing here must ever be saved by
+    the form itself. The form checks what it can show next to a field (two
+    distinct accounts, a positive amount); the service checks the same rules
+    again, since it is the only guarantee for every other caller.
+
+    Only active accounts are offered: a closed account takes no new movement.
+    No period field: the legs take the month of the date (transfers are
+    ignored by every figure of the period, docs/SPEC.md section 4.3).
+    """
+
+    source_account = forms.ModelChoiceField(
+        label="Compte source",
+        queryset=BankAccount.objects.filter(is_active=True),
+        widget=UnfoldAdminSelectWidget,
+        help_text="Compte débité.",
+    )
+    destination_account = forms.ModelChoiceField(
+        label="Compte destination",
+        queryset=BankAccount.objects.filter(is_active=True),
+        widget=UnfoldAdminSelectWidget,
+        help_text="Compte crédité.",
+    )
+    amount = forms.DecimalField(
+        label="Montant",
+        max_digits=10,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        error_messages={"min_value": AMOUNT_NOT_POSITIVE_MESSAGE},
+        widget=UnfoldAdminDecimalFieldWidget,
+        help_text="Toujours positif : débité de la source, crédité sur la destination.",
+    )
+    date = forms.DateField(
+        label="Date",
+        initial=timezone.localdate,
+        widget=UnfoldAdminSingleDateWidget,
+    )
+    label = forms.CharField(
+        label="Libellé", max_length=200, widget=UnfoldAdminTextInputWidget
+    )
+    notes = forms.CharField(
+        label="Notes", required=False, widget=UnfoldAdminTextareaWidget
+    )
+
+    def clean(self) -> dict[str, Any]:
+        """Refuse a transfer to the same account, next to the destination field."""
+        cleaned_data = super().clean()
+        source = cleaned_data.get("source_account")
+        destination = cleaned_data.get("destination_account")
+        if source is not None and source == destination:
+            self.add_error("destination_account", TRANSFER_SAME_ACCOUNT_MESSAGE)
+        return cleaned_data

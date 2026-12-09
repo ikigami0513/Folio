@@ -127,14 +127,14 @@ section 7.
 
 ### 13. Virement interne
 
-- [ ] Vue admin « Nouveau virement interne » (compte source, compte destination, montant, date, libellé, notes) qui appelle `create_internal_transfer`
-- [ ] Entrée dans le menu latéral Unfold
-- [ ] Erreurs de validation affichées dans le formulaire (même compte, montant nul)
-- [ ] Test : un POST valide crée les deux jambes
+- [x] Vue admin « Nouveau virement interne » (compte source, compte destination, montant, date, libellé, notes) qui appelle `create_internal_transfer`
+- [x] Entrée dans le menu latéral Unfold
+- [x] Erreurs de validation affichées dans le formulaire (même compte, montant nul)
+- [x] Test : un POST valide crée les deux jambes
 
 ### 14. Dashboard (`UNFOLD["DASHBOARD_CALLBACK"]`)
 
-- [ ] Menu latéral Unfold : Vue d'ensemble, Finances, Coffre documentaire, Administration (`docs/ARCHITECTURE_MASTER.md` section 9)
+- [x] Menu latéral Unfold : Vue d'ensemble, Finances, Coffre documentaire, Administration (`docs/ARCHITECTURE_MASTER.md` section 9)
 - [ ] Sélecteur de période `?period=YYYY-MM` (mois courant par défaut, valeur invalide ramenée au mois courant)
 - [ ] Bandeau d'alertes listant chaque compte à approvisionner avec solde actuel, reste à prélever et montant à approvisionner
 - [ ] Cartes KPI : revenus, dépenses fixes (payé / reste à payer), dépenses variables, total des liquidités (courant et épargne séparés)

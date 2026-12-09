@@ -114,4 +114,9 @@ LOGGING = {
 UNFOLD = {
     "SITE_TITLE": "Folio",
     "SITE_HEADER": "Folio",
+    "SIDEBAR": {
+        "show_all_applications": False,
+        # Import path: Unfold calls it with the request on each page.
+        "navigation": "config.navigation.sidebar_navigation",
+    },
 }

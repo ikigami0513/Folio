@@ -24,6 +24,7 @@ from unfold.decorators import display
 
 from budget.forms import (
     BankAccountForm,
+    InternalTransferForm,
     TransactionCreationForm,
     TransactionDocumentForm,
 )
@@ -48,6 +49,7 @@ from budget.services.recurring import (
 )
 from budget.services.transactions import (
     attach_new_document,
+    create_internal_transfer,
     create_opening_balance,
     create_transaction,
     has_opening_balance,
@@ -454,13 +456,63 @@ class TransactionAdmin(ModelAdmin):
         return [*self.list_display, "documents_display"]
 
     def get_urls(self) -> list[URLPattern]:
-        """Add the attach page before the default URLs, whose patterns would catch it."""
-        attach = path(
-            "<int:object_id>/attach-document/",
-            self.admin_site.admin_view(self.attach_document_view),
-            name="budget_transaction_attach_document",
+        """Add the custom pages before the default URLs, whose patterns would catch them."""
+        custom = [
+            path(
+                "internal-transfer/",
+                self.admin_site.admin_view(self.internal_transfer_view),
+                name="budget_transaction_internal_transfer",
+            ),
+            path(
+                "<int:object_id>/attach-document/",
+                self.admin_site.admin_view(self.attach_document_view),
+                name="budget_transaction_attach_document",
+            ),
+        ]
+        return [*custom, *super().get_urls()]
+
+    def internal_transfer_view(self, request: HttpRequest) -> HttpResponse:
+        """Record an internal transfer: both legs written together by ``create_internal_transfer``.
+
+        Writing to the ledger takes the right to add transactions. A service
+        error is shown above the form by its messages only: a model validation
+        error may name a field this form does not have (``period``), which
+        ``add_error`` would refuse.
+        """
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        form = InternalTransferForm(request.POST or None)
+        if request.method == "POST" and form.is_valid():
+            data = form.cleaned_data
+            try:
+                debit, credit = create_internal_transfer(
+                    source_account=data["source_account"],
+                    destination_account=data["destination_account"],
+                    amount=data["amount"],
+                    date=data["date"],
+                    label=data["label"],
+                    notes=data["notes"],
+                )
+            except ValidationError as error:
+                form.add_error(None, error.messages)
+            else:
+                self.message_user(
+                    request,
+                    f"Virement de {_euros(data['amount'])} enregistré : "
+                    f"{debit.account} → {credit.account}.",
+                    messages.SUCCESS,
+                )
+                return redirect("admin:budget_transaction_changelist")
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Nouveau virement interne",
+            "opts": self.opts,
+            "form": form,
+            "changelist_url": reverse("admin:budget_transaction_changelist"),
+        }
+        return TemplateResponse(
+            request, "admin/budget/transaction/internal_transfer.html", context
         )
-        return [attach, *super().get_urls()]
 
     def attach_document_view(self, request: HttpRequest, object_id: int) -> HttpResponse:
         """Upload a receipt and link it to the transaction, which stays unchanged.
