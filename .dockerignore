@@ -26,3 +26,6 @@ docs/
 CLAUDE.md
 ROADMAP.md
 README.md
+.claude/
+.claude_next_ticket_draft.md
+tasks/

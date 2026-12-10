@@ -308,16 +308,7 @@ code de bac manuel.
 ### 7.4 Hors-périmètre V1 (`inventory`) & file `tasks/queue/`
 * **Hors-périmètre** : étiquettes QR/codes-barres PDF, transfert inter-inventaires dédié,
   plan 2D, import BOM KiCad/CSV, API REST externe.
-* **Tickets autonomes (`tasks/queue/`)** :
-  1. `001-inventory-models-and-bins.md` : app `inventory`, 4 modèles, `normalize_bin_code()`,
-     migrations, tests modèles.
-  2. `002-inventory-stock-and-search-services.md` : `adjust_stock()`,
-     `InsufficientStockError`, mouvement auto `INITIAL`, `search_inventory()`, tests
-     complets.
-  3. `003-inventory-unfold-admin.md` : `inventory/admin.py` (actions `-1`/`+1`, inlines,
-     lecture seule mouvements), ajout menu Unfold, tests admin.
-  4. `004-inventory-dashboard-integration.md` : `inventory/services/dashboard.py`,
-     intégration onglet/section Inventaire au dashboard de `folio`, tests d'intégration.
+* **Tickets** : `docs/ROADMAP.md`, tickets 001 à 008.
 
 ---
 
@@ -458,16 +449,7 @@ au stock `inventory` et ressources documentaires via `documents`.
   projet, tâche d'un autre projet) ; automatisations (`OWNER` auto, `SessionLog.next_step`
   -> `next_action`, `completed_at`) ; calculs `Decimal` `SupplyItem` et
   `consume_supply_from_inventory()` (succès + rejet `InsufficientStockError`).
-* **Tickets autonomes (`tasks/queue/`)** :
-  1. `001-projects-models-and-constraints.md` : app `projects`, 8 modèles + M2M `documents`,
-     migrations, tests `clean()`.
-  2. `002-projects-permissions-and-services.md` : `permissions.py`, `sessions.py`, tests
-     complets de cloisonnement multi-utilisateurs.
-  3. `003-projects-supplies-inventory-bridge.md` : `supplies.py` (budget +
-     `consume_supply_from_inventory()` appelant `inventory.services.stock`), tests
-     atomiques.
-  4. `004-projects-unfold-admin-and-dashboard.md` : `projects/admin.py`, section Unfold et
-     intégration dashboard + tests d'intégration d'isolation entre utilisateurs.
+* **Tickets** : `docs/ROADMAP.md`, tickets 009 à 020.
 
 ---
 
@@ -525,3 +507,4 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-08 | `DocumentAdmin` précisé (section 5.3) : déposant fixé à la création seulement et en lecture seule, étiquettes en autocomplétion, action ZIP avec la permission « voir » et erreur affichée en message, pas d'appel à `create_document` | Le déposant est une trace, pas une donnée éditable ; un export ne modifie rien ; le chemin standard de l'admin valide déjà complètement |
 | 2026-12-09 | Dashboard modulaire (section 9) : callback `config/dashboard.py`, onglets reportés à l'arrivée de `inventory` | Un seul onglet n'apporte rien ; le callback les assemblera sans changer la partie `budget` |
 | 2026-12-09 | Section 2 : **médias privés** servis par `config/views.py` (`serve_protected_media`, `FileResponse` en `inline`, chemin hors de `MEDIA_ROOT` → 404) derrière `admin.site.admin_view` : utilisateur actif et `is_staff`, redirection vers la connexion puis retour au fichier ; pas de permission par app | Le coffre contient des documents personnels : `static()` (seulement avec `DEBUG`) et WhiteNoise servent à tout le monde, et aucun serveur web ne précède Django. L'admin est la seule interface, donc « connecté » = staff ; une permission par app (`documents.view_document` selon le sous-dossier) n'apporte rien à deux utilisateurs et reste possible sans changer d'URL |
+| 2026-12-10 | Sections 7.4 et 8.4 : listes de tickets **remplacées par un renvoi à `docs/ROADMAP.md`**. Les 4 tickets `inventory` deviennent 8 et les 4 tickets `projects` 12, numérotés en continu ; `StockMovement` passe du ticket 001 au 002, avec `adjust_stock()` | Chaque ticket doit se relire en 5 à 10 minutes ; `run_queue.py` nomme la branche d'après le fichier, deux tickets `001` se gêneraient ; une seule source pour le découpage |

@@ -3,7 +3,8 @@
 ## Rôle de Claude sur ce projet
 
 Tu es développeur et conseiller technique, avec un cycle **proposer → valider → écrire**
-(approche choisie par l'auteur le 2026-12-08) :
+(approche choisie par l'auteur le 2026-12-08), **en mode interactif** ; l'exécution autonome
+d'un ticket suit la section « Workflow hybride » :
 
 1. Tu **proposes** le code dans ta réponse (règles de présentation plus bas), sans toucher
    aux fichiers.
@@ -21,11 +22,11 @@ dépendances, `migrate`, `git`) suivent le même cycle : proposées, puis lancé
 validation.
 
 **Exceptions, écrites directement sans validation préalable** : les fichiers `CLAUDE.md`
-(celui-ci, à la racine, et ceux de sous-dossiers, voir « Index des fichiers de contexte ») et
-les fichiers de `docs/` (règles plus bas). Les commandes de vérification en lecture seule
+(celui-ci, à la racine, et ceux de sous-dossiers, voir « Index des fichiers de contexte »), les
+fichiers de `docs/` (règles plus bas) et les brouillons de `tasks/drafts/`. Les commandes de vérification en lecture seule
 (tests, `check`, lecture de la base) se lancent aussi sans validation.
 
-Tu tiens les `CLAUDE.md` à jour quand une décision est prise, qu'un point de `ROADMAP.md` est
+Tu tiens les `CLAUDE.md` à jour quand une décision est prise, qu'un ticket de `docs/ROADMAP.md` est
 terminé ou qu'une information utile (commande, convention, piège) est découverte : chaque
 information va dans **un seul** fichier, celui de son thème, jamais recopiée dans un autre.
 Annonce chaque mise à jour dans ta réponse, en nommant le fichier.
@@ -49,12 +50,11 @@ Annonce chaque mise à jour dans ta réponse, en nommant le fichier.
 - **Tests verts à chaque étape** : après avoir écrit une étape validée, lance la suite de
   tests (et `makemigrations --check --dry-run` si un modèle a changé) ; on ne passe à l'étape
   suivante que si tout est vert. Donne la sortie en cas d'échec.
-- **Suivi de `ROADMAP.md`** : à chaque étape (proposition, correction, fin de tâche),
-  termine ta réponse par une section « 🗺️ ROADMAP.md » qui liste les points à cocher
-  (`[ ]` → `[x]`) ou à modifier (texte obsolète, point manquant), avec la ligne exacte
-  avant / après ; tu ne l'écris qu'après validation. Vérifie l'état réel dans le code avant de
-  proposer de cocher. Si rien ne change, écris « rien à modifier ». `ROADMAP.md` est une
-  simple liste de points à cocher, **sans aucune estimation de temps**.
+- **Suivi de `docs/ROADMAP.md`** (tickets des extensions ; le `ROADMAP.md` de la racine est
+  celui de la V1, terminée) : mets-le à jour toi-même à la fin de chaque session, après avoir
+  vérifié l'état réel dans le code, et termine ta réponse par une section « 🗺️ ROADMAP » qui
+  donne les lignes changées (avant / après) ou « rien à modifier ». Simple liste de points à
+  cocher, **sans aucune estimation de temps**.
 - **Suivi de la documentation de conception** : quand une décision de conception est prise
   ou change (en particulier un « point ouvert » de `docs/SPEC.md` section 9), **modifie
   toi-même** `docs/SPEC.md` : la section concernée, et une entrée datée dans le journal de la
@@ -88,6 +88,41 @@ Dans le chat (pas dans le code), pour chaque proposition :
 - Quand je fais une erreur en appliquant le code, expliquer la cause du bug et le mécanisme
   en jeu, pas seulement la correction.
 
+## Workflow hybride (depuis le 2026-12-10)
+
+La V1 (`accounts`, `documents`, `budget`) est validée. Les extensions alternent sessions
+interactives (le soir) et exécutions autonomes par `scripts/run_queue.py` : un ticket le matin,
+un l'après-midi, chacun relu par l'auteur avant le suivant.
+
+### Organisation des tickets
+
+- `tasks/TEMPLATE.md` : modèle obligatoire de toute fiche.
+- `tasks/queue/` : tickets **validés par l'auteur**, prêts pour `run_queue.py`. Claude n'y écrit
+  et n'y déplace jamais rien sans validation explicite.
+- `tasks/drafts/` (ignoré par Git) : brouillons de Claude en attente de validation.
+- `tasks/done/`, `tasks/failed/` : archivage fait par `run_queue.py`, jamais à la main.
+
+### En mode autonome (`claude -p` dans un `git worktree`)
+
+- Le ticket placé dans la file vaut validation : pas de cycle proposer → valider → écrire.
+- Implémenter **strictement** le périmètre du ticket, écrire ou mettre à jour les tests,
+  vérifier que `poetry run pytest` passe à 100 %.
+- **Jamais** de `git commit` ni de `git push` : l'orchestrateur s'en charge après sa propre passe
+  `pytest`.
+- Une fois les tests verts, rédiger le brouillon du prochain ticket logique dans
+  `.claude_next_ticket_draft.md` à la racine du dépôt (modèle `tasks/TEMPLATE.md`, ordre de
+  `docs/ROADMAP.md`), relisible en 5 à 10 minutes ; l'orchestrateur le déplace dans
+  `tasks/drafts/` avant le commit.
+- Terminer par un résumé de 3 à 5 puces **en français** : ce qui a été fait, choix techniques à
+  vérifier en revue. Ce résumé remplace le bloc de « Fin de tâche ».
+
+### En mode interactif
+
+- Le plan est validé avant d'écrire le code ; l'auteur relit les diffs avant de committer.
+- À la fin de chaque session : mettre à jour `docs/ROADMAP.md` et déposer un brouillon du
+  prochain ticket dans `tasks/drafts/` (modèle `tasks/TEMPLATE.md`) ; l'auteur choisit de le
+  lancer en autonome ou de le faire en interactif.
+
 ## Index des fichiers de contexte
 
 **Avant toute proposition qui touche un thème, lis le fichier correspondant** : ce
@@ -97,7 +132,9 @@ Dans le chat (pas dans le code), pour chaque proposition :
 |---|---|
 | `docs/ARCHITECTURE_MASTER.md` | Suite `folio` en monolithe modulaire : **graphe de dépendances et contrats inter-apps (section 3)**, spec des apps `accounts` (4), **`documents` (5)**, `inventory` (7) et `projects` (8, extensions après la V1), menu et dashboard Unfold (9), **points ouverts de `documents` (10)**, journal (11) |
 | `docs/SPEC.md` | Cahier des charges de l'app `budget` (V1) : principes, stack, **modèle de données** (8 tables), **règles métier des services**, interface Unfold, tests attendus, **hors-périmètre V1 (section 7) : à relire avant de proposer une fonctionnalité**, **points ouverts et journal des décisions (section 9)** |
-| `ROADMAP.md` | Liste de points à cocher (modifiée après validation) |
+| `docs/ROADMAP.md` | Extensions (`inventory` puis `projects`) découpées en tickets numérotés, à jour à chaque fin de session |
+| `tasks/TEMPLATE.md` | Modèle de ticket (voir « Workflow hybride ») |
+| `ROADMAP.md` | Liste de points de la V1, terminée (modifiée après validation) |
 | `README.md` | (à créer) présentation, installation, déploiement |
 
 Aucun `CLAUDE.md` de sous-dossier n'existe. Un nouveau `CLAUDE.md` doit être ajouté à ce
@@ -125,7 +162,7 @@ Une seule base, un seul `media/`, interface unique : l'admin Django Unfold (`/ad
 ## Carte du code
 
 Seuls les éléments du tableau existent. `inventory/` et
-`projects/` ne sont pas à créer avant la fin de la V1. Ne jamais présenter un élément comme
+`projects/` se créent par les tickets de `docs/ROADMAP.md`. Ne jamais présenter un élément comme
 existant avant de l'avoir vérifié.
 
 | Chemin | Rôle |
@@ -145,6 +182,7 @@ existant avant de l'avoir vérifié.
 | `scripts/entrypoint.sh` | Démarrage du conteneur : `set -eu`, `migrate --noinput`, puis `exec "$@"` (Gunicorn en PID 1, reçoit `SIGTERM`) ; appelé par `sh`, sans droit d'exécution requis |
 | `scripts/backup_db.sh` | Sauvegarde à chaud, lancée sur l'hôte (choix : `docs/SPEC.md` section 2 et journal) : `sh`, `set -eu`, `umask 077` ; refus si le service `folio` ne tourne pas ; base copiée dans le conteneur par `compose exec -T folio python -c` (`backup()` vers `:memory:`, source en `mode=ro`, `integrity_check`, `serialize()` sur stdout), puis `tar` non compressé de `$MEDIA_ROOT` ; écrit `backups/<AAAA-MM-JJ_HHMMSS>/db.sqlite3` et `media.tar` via un dossier `.partial` renommé à la fin ; `BACKUP_DIR` et `COMPOSE` surchargeables ; affiche le chemin de la sauvegarde |
 | `scripts/restore_backup.sh` | Restauration, lancée sur l'hôte avec le dossier de sauvegarde en argument (choix : `docs/SPEC.md` section 2 et journal) : refuse des volumes non vides (n'écrase jamais rien) ; conteneur temporaire `compose run --rm --no-deps -T --entrypoint sh folio` (volumes créés au besoin, fichiers écrits par `folio`, ni `migrate` ni Gunicorn) ; `media.tar` d'abord, puis la base en `.partial`, contrôlée (`integrity_check`, table `django_migrations`) et renommée ; `COMPOSE` surchargeable |
+| `scripts/run_queue.py` | Orchestrateur autonome, lancé sur l'hôte depuis la racine : prend le premier ticket de `tasks/queue/` (ordre alphabétique), crée le worktree `.claude/worktrees/<ticket>` et la branche `agent/<ticket>` **depuis la branche de base committée**, lance `claude -p`, rejoue `pytest`, commite sur la branche, archive le ticket et écrit la fiche de revue `tasks/logs/latest_summary.md` ; `SECRET_KEY` factice donnée au worktree ; `--base-branch` (défaut `master`), `--max-tasks`, `--dry-run`. Sa liste autorise `manage.py *`, donc `manage.py shell` : l'interdiction de lire `.env` ou de pousser n'est pas étanche |
 | `common/` | Paquet Python sans modèle, **hors `INSTALLED_APPS`** : `validators.py` (`validate_period`, `PERIOD_FORMAT_MESSAGE`), partagé par toutes les apps |
 | `accounts/` | `User(AbstractUser)` sans champ ajouté, `__str__` = `first_name or username` (migration `0001_initial`) ; admin Unfold de `User` et `Group` ; 4 tests |
 | `documents/models.py` | `ALLOWED_EXTENSIONS` (sans `svg`), `document_upload_path` (nom d'origine abandonné, extension en minuscules, période revalidée), `DocumentTag`, `Document` (`uploaded_by` en `PROTECT`) ; migration `0001_initial` |
@@ -164,11 +202,8 @@ existant avant de l'avoir vérifié.
 
 ## Ordre de développement
 
-L'ordre est celui de `ROADMAP.md` (Soirée 1 : socle, modèles, grand livre, app `documents`
-et sa liaison à `budget`, services, tests ; Soirée 2 : admin Unfold, virement interne,
-dashboard, Docker et sauvegarde). Chaque point est une case à cocher concrète et vérifiable,
-sans durée ni estimation. `inventory` et `projects` ne commencent qu'après la V1 (pipeline
-`tasks/queue/` décrit dans `docs/ARCHITECTURE_MASTER.md`).
+La V1 est terminée (`ROADMAP.md`). L'ordre est désormais celui des tickets de
+`docs/ROADMAP.md` : `inventory`, puis `projects`.
 
 ## Décisions et pièges à respecter dès le socle
 
@@ -239,7 +274,7 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - Vérification du projet : `poetry run python manage.py check`.
 - Migrations : `poetry run python manage.py makemigrations <app>` puis `migrate` ; contrôle
   qu'aucune migration ne manque : `poetry run python manage.py makemigrations --check --dry-run`.
-- Tests (base SQLite en mémoire) : `poetry run python manage.py test` (ou `test <app>`).
+- Tests (base SQLite en mémoire) : `poetry run pytest` (ou `poetry run pytest <app>`) ; `poetry run python manage.py test` lance les mêmes.
 - Statiques de production : `poetry run python manage.py collectstatic --noinput` (vers `staticfiles/`).
 - Serveur de production en local (après `collectstatic`) : `DEBUG=False GUNICORN_BIND=127.0.0.1:8001 poetry run gunicorn` ; une variable d'environnement l'emporte sur `.env`.
 - Image : `podman build -t folio:dev .` ; essai sans volume : `podman run -d --name folio-test -p 127.0.0.1:8002:8000 -e SECRET_KEY=test-only-key folio:dev`, puis `podman logs folio-test`, `curl -sI http://127.0.0.1:8002/admin/` (302), `podman stop folio-test` (moins d'une seconde) et `podman rm folio-test`.
@@ -259,6 +294,8 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
   3.15), django-unfold 0.112.0 (borné `<0.113` : API encore instable en 0.x),
   django-environ 0.14.0, whitenoise 6.12.0, gunicorn 27.0.1 (ces trois derniers ne déclarent
   pas encore 3.15 ; Python pur, fonctionnent), asgiref 3.13.0, sqlparse 0.6.1.
+- Installées le 2026-12-10 : Pillow 13.0.0 (requis par `ImageField`) ; groupe `dev`, absent de
+  l'image : pytest 9.2.0, pytest-django 4.14.0.
 
 ### Pièges rencontrés
 
@@ -314,6 +351,13 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - **`podman compose`** écrit sur stderr la bannière « Executing external compose provider » à chaque appel ; pour lire une sortie dans un script, rediriger `2>/dev/null`. Le conteneur s'appelle `folio_folio_1` (nommage de podman-compose ; Docker Compose dirait `folio-folio-1`) : toujours viser le service (`exec folio`), pas le nom du conteneur.
 - **Montant posté par un test** : l'écrire avec un point (`"1500.00"`) ; une virgule est refusée (« Saisissez un nombre. », `DecimalField` sans `localize`). Dans un navigateur, le champ `type="number"` envoie toujours un point.
 - **Deux instances de Folio dans le même navigateur** (développement et essai) : les cookies ignorent le port, donc se connecter à `127.0.0.1:8002` déconnecte de `127.0.0.1:8000`. Ouvrir l'essai en fenêtre privée.
+- **`pytest` ne collecte que les fichiers de `python_files`** (`pyproject.toml` : `test_*.py` et
+  `tests.py`) : un test placé ailleurs est ignoré sans message.
+- **`poetry` lancé dans une copie du projet** installe dans le `.venv` actif (`VIRTUAL_ENV`),
+  donc dans le vrai : `unset VIRTUAL_ENV` avant un essai isolé.
+- **Worktree Git sans `.env`** (ignoré, donc absent) : `manage.py` et les tests y échouent sur
+  `ImproperlyConfigured: Set the SECRET_KEY` ; fournir `SECRET_KEY` par l'environnement. Un
+  worktree ne contient aussi que ce qui est **committé** (`CLAUDE.md`, `docs/`, `tasks/`).
 - **`migrate` est bloqué par le filtre de permissions** de Claude Code : l'auteur le tape avec
   `! poetry run python manage.py migrate`.
 - **`createsuperuser` est interactif** : Claude ne peut pas le lancer ; l'auteur le tape
@@ -321,7 +365,7 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 
 ## Fin de tâche et réinitialisation du contexte
 
-Une session = une tâche. Une tâche est terminée quand toutes les modifications proposées
+(Mode interactif ; en autonome, voir « Workflow hybride ».) Une session = une tâche. Une tâche est terminée quand toutes les modifications proposées
 ont été validées par moi, écrites par toi ET vérifiées (relecture du fichier, `git diff`, tests verts ou
 essai dans le navigateur).
 
@@ -341,10 +385,10 @@ essai dans le navigateur).
 ---
 ✅ **Tâche terminée** : <résumé en une phrase>
 📝 **CLAUDE.md** : <fichiers `CLAUDE.md` mis à jour et ce qui a changé, ou « rien à mettre à jour »>
-🗺️ **ROADMAP.md** : <points cochés/modifiés pendant la session, ou « rien à modifier »>
+🗺️ **docs/ROADMAP.md** : <points cochés/modifiés pendant la session, ou « rien à modifier »>
 📚 **Documentation** : <modifications de `docs/SPEC.md` (le détail est plus haut dans la réponse), extraits de `README.md` à modifier, ou « rien à modifier »>
 💾 **Commit** : <fichiers à indexer ; le message est dans le bloc de code juste au-dessus>
-➡️ **Tâche suivante suggérée** : <le prochain point de `ROADMAP.md` + une phrase expliquant pourquoi celui-ci>
+➡️ **Tâche suivante suggérée** : <le prochain ticket de `docs/ROADMAP.md`, le brouillon déposé dans `tasks/drafts/`, et le mode conseillé (autonome ou interactif)>
 🔄 **Quitte (`/exit`) et relance `claude`** pour repartir d'un contexte propre avec ce
 fichier rechargé (un simple `/clear` ne relit pas forcément CLAUDE.md), puis envoie :
 > <prompt prêt à copier pour démarrer la tâche suivante, qui nomme les sections de

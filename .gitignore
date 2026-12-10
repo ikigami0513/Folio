@@ -14,3 +14,9 @@ backups/
 staticfiles/
 .coverage
 htmlcov/
+
+# Autonomous ticket runner (scripts/run_queue.py)
+.claude/worktrees/
+.claude_next_ticket_draft.md
+tasks/logs/
+tasks/drafts/

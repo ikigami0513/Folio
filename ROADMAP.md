@@ -161,5 +161,4 @@ section 7.
 
 ## Après la V1 — extensions (pipeline `tasks/queue/`)
 
-- [ ] Tickets `tasks/queue/` de `inventory` rédigés (`docs/ARCHITECTURE_MASTER.md` section 7.4)
-- [ ] Tickets `tasks/queue/` de `projects` rédigés (`docs/ARCHITECTURE_MASTER.md` section 8.4)
+Suite : `docs/ROADMAP.md`.
