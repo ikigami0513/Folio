@@ -12,7 +12,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 
 ## Préalable
 
-- [ ] **000 — Mise en service du pipeline** (I) : `pytest`, `pytest-django` (configuration dans
+- [x] **000 — Mise en service du pipeline** (I) : `pytest`, `pytest-django` (configuration dans
   `pyproject.toml`) et Pillow installés ; `run_queue.py` branché sur `master` et fournissant une
   `SECRET_KEY` factice aux worktrees ; `.claude/` et `tasks/` exclus de l'image
   (`.dockerignore`) ; commande `claude` accessible dans le `PATH` ; le tout committé sur `master`.
@@ -23,10 +23,11 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 
 - [x] **001 — `inventory-models-and-bins`** (A) : app `inventory` ; `Inventory`, `ItemCategory`,
   `InventoryItem` (contraintes, photo, documents) ; `normalize_bin_code()` ; migration.
-- [ ] **002 — `inventory-stock-movements`** (A) : modèle `StockMovement` ; `adjust_stock()`,
+- [ ] **002 — `inventory-stock-movements`** (A) : modèle `StockMovement`, champ
+  `InventoryItem.is_active` ; `adjust_stock()`,
   `InsufficientStockError`, création d'un article avec son mouvement `INITIAL`.
 - [ ] **003 — `inventory-search`** (A) : `search_inventory()` (texte, inventaire, catégorie,
-  préfixe de bac, état, en stock, stock bas).
+  préfixe de bac, état, en stock, stock bas), articles actifs seulement.
 - [ ] **004 — `inventory-admin-catalog`** (A) : `InventoryAdmin`, `ItemCategoryAdmin`,
   `InventoryItemAdmin` (colonnes, badges, filtres, recherche, quantité jamais modifiable
   directement) ; groupe « Inventaire & Stock » du menu latéral.
@@ -63,11 +64,3 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   « Que faire maintenant ? ».
 - [ ] **020 — `projects-acceptance`** (I) : recette manuelle, dont le cloisonnement entre deux
   utilisateurs.
-
-## Points à trancher
-
-- **Avant 002** : `InsufficientStockError` hérite-t-elle de `ValidationError` ? La spec 7.2 dit
-  `Exception`, mais la convention du projet veut des erreurs métier en `ValidationError`
-  affichables dans l'admin.
-- **Avant 002** : `StockMovement.item` est en `CASCADE` (spec 7.1), donc supprimer un article
-  efface son historique ; à confirmer, ou passer en `PROTECT`.

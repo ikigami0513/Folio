@@ -255,12 +255,14 @@ code de bac manuel.
     `["jpg", "jpeg", "png", "webp"]` -> `inventory/<inventory_slug>/<uuid8><ext>`)
   * `documents` (`ManyToManyField("documents.Document")`, blank=`True`,
     related_name=`"inventory_items"` — notices, datasheets locales)
+  * `is_active` (`BooleanField`, default=`True` — masque un article qu'on ne peut plus
+    supprimer)
   * `created_at`, `updated_at`
   * Propriétés : `is_low_stock` (`min_stock_alert > 0 and quantity <= min_stock_alert`),
     `full_location` (`f"{self.inventory.name} / {self.bin_code}"`), `cabinet_code` (premier
     segment avant `-`).
 * **`StockMovement`** :
-  * `item` (`ForeignKey(InventoryItem)`, on_delete=`CASCADE`, related_name=`"movements"`)
+  * `item` (`ForeignKey(InventoryItem)`, on_delete=`PROTECT`, related_name=`"movements"`)
   * `delta` (`DecimalField(max_digits=10, decimal_places=2)` — positif = entrée, négatif =
     sortie, `!= 0`)
   * `quantity_after` (`DecimalField(max_digits=10, decimal_places=2)`)
@@ -276,7 +278,7 @@ code de bac manuel.
   regex `^[A-Z0-9]+(-[A-Z0-9]+){1,3}$` — accepte `A-4-2`, `B-12`, `MUR1-E2-B4`), appelé dans
   `InventoryItem.clean()` et `save()`.
 * **`stock.py`** :
-  * Exception `InsufficientStockError(Exception)`.
+  * Exception `InsufficientStockError(ValidationError)`, message en français.
   * `adjust_stock(item_id, delta, reason, performed_by=None, reference_note="") ->
     StockMovement` : `transaction.atomic()` + `select_for_update()` ; refuse `delta == 0` ;
     refuse `quantity + delta < 0.00` ; met à jour `item.quantity` et enregistre le
@@ -508,3 +510,5 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-09 | Dashboard modulaire (section 9) : callback `config/dashboard.py`, onglets reportés à l'arrivée de `inventory` | Un seul onglet n'apporte rien ; le callback les assemblera sans changer la partie `budget` |
 | 2026-12-09 | Section 2 : **médias privés** servis par `config/views.py` (`serve_protected_media`, `FileResponse` en `inline`, chemin hors de `MEDIA_ROOT` → 404) derrière `admin.site.admin_view` : utilisateur actif et `is_staff`, redirection vers la connexion puis retour au fichier ; pas de permission par app | Le coffre contient des documents personnels : `static()` (seulement avec `DEBUG`) et WhiteNoise servent à tout le monde, et aucun serveur web ne précède Django. L'admin est la seule interface, donc « connecté » = staff ; une permission par app (`documents.view_document` selon le sous-dossier) n'apporte rien à deux utilisateurs et reste possible sans changer d'URL |
 | 2026-12-10 | Sections 7.4 et 8.4 : listes de tickets **remplacées par un renvoi à `docs/ROADMAP.md`**. Les 4 tickets `inventory` deviennent 8 et les 4 tickets `projects` 12, numérotés en continu ; `StockMovement` passe du ticket 001 au 002, avec `adjust_stock()` | Chaque ticket doit se relire en 5 à 10 minutes ; `run_queue.py` nomme la branche d'après le fichier, deux tickets `001` se gêneraient ; une seule source pour le découpage |
+| 2026-12-10 | Section 7.2 : `InsufficientStockError` hérite de **`ValidationError`** (et non d'`Exception`) | Convention du projet : une erreur métier s'affiche telle quelle dans l'admin |
+| 2026-12-10 | Section 7.1 : `StockMovement.item` en **`PROTECT`** (et non `CASCADE`) ; champ **`is_active`** ajouté à `InventoryItem` | L'historique ne s'efface jamais par accident ; l'admin, où les mouvements sont en lecture seule, refuserait déjà cette suppression. `is_active` permet de masquer un article devenu non supprimable |
