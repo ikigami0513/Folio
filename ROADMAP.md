@@ -155,9 +155,9 @@ section 7.
 
 ### 16. Recette V1
 
-- [ ] Scénario manuel complet sur base vierge, sans donnée réelle : membres, comptes avec solde initial, charges fixes, revenu, virement, pointage, contre-passation, justificatif rattaché à une transaction, document libre étiqueté, export ZIP, alerte d'approvisionnement visible
-- [ ] Suite de tests complète verte
-- [ ] Aucune fonctionnalité de la spec section 7 introduite ; aucune commande de seed ; ni `inventory` ni `projects` commencés
+- [x] Scénario manuel complet sur base vierge, sans donnée réelle : membres, comptes avec solde initial, charges fixes, revenu, virement, pointage, contre-passation, justificatif rattaché à une transaction, document libre étiqueté, export ZIP, alerte d'approvisionnement visible
+- [x] Suite de tests complète verte
+- [x] Aucune fonctionnalité de la spec section 7 introduite ; aucune commande de seed ; ni `inventory` ni `projects` commencés
 
 ## Après la V1 — extensions (pipeline `tasks/queue/`)
 

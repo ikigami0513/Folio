@@ -246,6 +246,7 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - Compose (podman-compose 1.6.0 derrière `podman compose`) : `FOLIO_PORT=8002 podman compose up -d --build` (variable à redonner à chaque `up`, sinon port 8000), `podman compose logs folio`, `podman compose exec folio python manage.py ...`, `podman compose down` (garde les volumes `folio_db` / `folio_media`) ; utilisateur fictif sans saisie : `podman compose exec -e DJANGO_SUPERUSER_PASSWORD=... folio python manage.py createsuperuser --noinput --username ... --email ...`.
 - Sauvegarde (service `folio` démarré) : `sh scripts/backup_db.sh` ; affiche le dossier créé dans `backups/` (bannière de podman-compose sur stderr, sans effet).
 - Restauration dans des volumes neufs, sans `up` préalable (il créerait une base vide) : `sh scripts/restore_backup.sh backups/<date>_<heure>` puis `podman compose up -d`. Essai sans toucher aux volumes `folio_*` : `COMPOSE="podman compose -p foliodst" sh scripts/restore_backup.sh ...` (projet jetable), puis `podman compose -p foliodst down -v`.
+- Instance jetable sur base vierge (recette, essai manuel) : `FOLIO_PORT=8002 podman compose -p foliorecette up -d --no-build`, puis `podman compose -p foliorecette down -v` ; pour `DEBUG=False` malgré le `.env` local, ajouter avant `up` `-f docker-compose.yml -f <fichier>` dont le service `folio` porte `environment: {DEBUG: "False"}` (gardé hors du projet).
 - Lecture d'un `PRAGMA` sur la vraie base (pas de CLI `sqlite3`) :
   `poetry run python manage.py shell -c "from django.db import connection
   with connection.cursor() as c: c.execute('PRAGMA journal_mode'); print(c.fetchone())"`.
@@ -311,6 +312,8 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - **`down -v` ignore les volumes sans étiquette compose** (créés par un `podman run -v nom:...`), sans erreur : ne pas créer ainsi un volume du projet ; sinon `podman volume rm <nom>`, conteneurs arrêtés.
 - **zsh ne découpe pas une variable en mots** : `$COMPOSE up` échoue en ligne de commande (« commande introuvable ») ; écrire les essais dans un script lancé par `sh`, et vérifier qu'un état comparé n'est pas vide.
 - **`podman compose`** écrit sur stderr la bannière « Executing external compose provider » à chaque appel ; pour lire une sortie dans un script, rediriger `2>/dev/null`. Le conteneur s'appelle `folio_folio_1` (nommage de podman-compose ; Docker Compose dirait `folio-folio-1`) : toujours viser le service (`exec folio`), pas le nom du conteneur.
+- **Montant posté par un test** : l'écrire avec un point (`"1500.00"`) ; une virgule est refusée (« Saisissez un nombre. », `DecimalField` sans `localize`). Dans un navigateur, le champ `type="number"` envoie toujours un point.
+- **Deux instances de Folio dans le même navigateur** (développement et essai) : les cookies ignorent le port, donc se connecter à `127.0.0.1:8002` déconnecte de `127.0.0.1:8000`. Ouvrir l'essai en fenêtre privée.
 - **`migrate` est bloqué par le filtre de permissions** de Claude Code : l'auteur le tape avec
   `! poetry run python manage.py migrate`.
 - **`createsuperuser` est interactif** : Claude ne peut pas le lancer ; l'auteur le tape
