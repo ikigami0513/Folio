@@ -288,8 +288,9 @@ code de bac manuel.
 * **`queries.py`** : `search_inventory(query="", inventory_slug="", category_slug="",
   bin_prefix="", condition="", in_stock_only=False, low_stock_only=False)` — cherche dans
   tous les inventaires actifs si `inventory_slug` est vide, sinon dans l'inventaire ciblé
-  (`icontains` sur `name`, `reference`, `bin_code`, `specs` + `istartswith` sur
-  `bin_prefix`).
+  (`icontains` sur `name`, `reference`, `bin_code`, `specs`). `bin_prefix` filtre par
+  segments entiers, sans tenir compte de la casse : code égal au préfixe ou commençant par
+  `<préfixe>-` (`A-4` trouve `A-4-2`, pas `A-40-1`).
 * **`dashboard.py`** : `get_inventory_dashboard_context(request)` (filtrable via
   `?inventory=all|<slug>`).
 
@@ -512,3 +513,4 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-10 | Sections 7.4 et 8.4 : listes de tickets **remplacées par un renvoi à `docs/ROADMAP.md`**. Les 4 tickets `inventory` deviennent 8 et les 4 tickets `projects` 12, numérotés en continu ; `StockMovement` passe du ticket 001 au 002, avec `adjust_stock()` | Chaque ticket doit se relire en 5 à 10 minutes ; `run_queue.py` nomme la branche d'après le fichier, deux tickets `001` se gêneraient ; une seule source pour le découpage |
 | 2026-12-10 | Section 7.2 : `InsufficientStockError` hérite de **`ValidationError`** (et non d'`Exception`) | Convention du projet : une erreur métier s'affiche telle quelle dans l'admin |
 | 2026-12-10 | Section 7.1 : `StockMovement.item` en **`PROTECT`** (et non `CASCADE`) ; champ **`is_active`** ajouté à `InventoryItem` | L'historique ne s'efface jamais par accident ; l'admin, où les mouvements sont en lecture seule, refuserait déjà cette suppression. `is_active` permet de masquer un article devenu non supprimable |
+| 2026-12-11 | Section 7.2 : `bin_prefix` de `search_inventory()` filtre par **segments entiers** (et non par simple `istartswith`) | `A-4` trouvait aussi `A-40-1`, qui est un autre bac |
