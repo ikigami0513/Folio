@@ -283,6 +283,9 @@ code de bac manuel.
     StockMovement` : `transaction.atomic()` + `select_for_update()` ; refuse `delta == 0` ;
     refuse `quantity + delta < 0.00` ; met à jour `item.quantity` et enregistre le
     `StockMovement`.
+  * `set_stock(item_id, quantity, performed_by=None, reference_note="") -> StockMovement` :
+    après un comptage, amène le stock à la quantité réelle (écart calculé en base, motif
+    `ADJUSTMENT`).
   * Création automatique d'un `StockMovement(reason=INITIAL)` lors de l'ajout d'un
     `InventoryItem` avec `quantity > 0`.
 * **`queries.py`** : `search_inventory(query="", inventory_slug="", category_slug="",
@@ -299,7 +302,8 @@ code de bac manuel.
   `category`, `quantity` + `unit`, `condition`, statut stock bas ; recherche globale (`name`,
   `reference`, `bin_code`, `specs`, `inventory__name`) ; filtres (`inventory`, `category`,
   `condition`, stock bas) ; actions en masse **« Retirer 1 unité (Consommé) »** et
-  **« Ajouter 1 unité (Réappro) »** ; `StockMovementInline` lecture seule ;
+  **« Ajouter 1 unité (Réappro) »** ; page **« Ajuster le stock »** par article (entrée, sortie
+  ou comptage d'une quantité libre, avec note) ; `StockMovementInline` lecture seule ;
   `autocomplete_fields = ["documents"]`.
 * **`StockMovementAdmin`** (lecture seule : `has_add_permission`, `has_change_permission`,
   `has_delete_permission` = `False`), **`InventoryAdmin`**, **`ItemCategoryAdmin`**.
@@ -515,3 +519,4 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-10 | Section 7.2 : `InsufficientStockError` hérite de **`ValidationError`** (et non d'`Exception`) | Convention du projet : une erreur métier s'affiche telle quelle dans l'admin |
 | 2026-12-10 | Section 7.1 : `StockMovement.item` en **`PROTECT`** (et non `CASCADE`) ; champ **`is_active`** ajouté à `InventoryItem` | L'historique ne s'efface jamais par accident ; l'admin, où les mouvements sont en lecture seule, refuserait déjà cette suppression. `is_active` permet de masquer un article devenu non supprimable |
 | 2026-12-11 | Section 7.2 : `bin_prefix` de `search_inventory()` filtre par **segments entiers** (et non par simple `istartswith`) | `A-4` trouvait aussi `A-40-1`, qui est un autre bac |
+| 2026-12-11 | Sections 7.2 et 7.3 : page **« Ajuster le stock »** (quantité libre, note) et service **`set_stock`** ajoutés au ticket 005 | Les actions ±1 unité ne permettent ni d'enregistrer un lot (100 vis), ni de corriger le stock après un comptage |
