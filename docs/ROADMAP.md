@@ -33,7 +33,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   directement) ; groupe « Inventaire & Stock » du menu latéral.
 - [x] **005 — `inventory-admin-stock`** (A) : page « Ajuster le stock » (quantité
   libre, comptage), actions « Retirer 1 unité » / « Ajouter 1 unité », mouvements en ligne sur l'article, `StockMovementAdmin` en lecture seule.
-- [ ] **006 — `inventory-dashboard-data`** (A) : `get_inventory_dashboard_context()` (indicateurs,
+- [x] **006 — `inventory-dashboard-data`** (A) : `get_inventory_dashboard_context()` (indicateurs,
   répartition, stock bas, derniers mouvements), sans gabarit.
 - [ ] **007 — `inventory-dashboard-tabs`** (I) : onglets Finances / Inventaire du tableau de
   bord, section Inventaire, sélecteur `?inventory=`.
