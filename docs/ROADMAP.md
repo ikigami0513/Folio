@@ -37,7 +37,9 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   répartition, stock bas, derniers mouvements), sans gabarit.
 - [x] **007 — `inventory-dashboard-tabs`** (A) : onglets Finances / Inventaire du tableau de
   bord, section Inventaire, sélecteur `?inventory=`.
-- [ ] **008 — `inventory-acceptance`** (I) : recette manuelle de l'extension sur base vierge.
+- [x] **008 — `inventory-acceptance`** (I) : recette manuelle de l'extension sur base vierge.
+  Scénario dans `docs/RECETTE_INVENTORY.md` ; essai dans le navigateur reporté au déploiement
+  sur le home lab (décision de l'auteur, 2026-12-11), tests automatisés verts.
 
 ## Extension 2 — `projects`
 

@@ -135,6 +135,7 @@ un l'après-midi, chacun relu par l'auteur avant le suivant.
 | `docs/ROADMAP.md` | Extensions (`inventory` puis `projects`) découpées en tickets numérotés, à jour à chaque fin de session |
 | `tasks/TEMPLATE.md` | Modèle de ticket (voir « Workflow hybride ») |
 | `ROADMAP.md` | Liste de points de la V1, terminée (modifiée après validation) |
+| `docs/RECETTE_INVENTORY.md` | Scénario de recette manuelle de `inventory` (ticket 008), à dérouler au déploiement sur le home lab, et tableau des écarts |
 | `README.md` | (à créer) présentation, installation, déploiement |
 
 Aucun `CLAUDE.md` de sous-dossier n'existe. Un nouveau `CLAUDE.md` doit être ajouté à ce
@@ -284,10 +285,10 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - Statiques de production : `poetry run python manage.py collectstatic --noinput` (vers `staticfiles/`).
 - Serveur de production en local (après `collectstatic`) : `DEBUG=False GUNICORN_BIND=127.0.0.1:8001 poetry run gunicorn` ; une variable d'environnement l'emporte sur `.env`.
 - Image : `podman build -t folio:dev .` ; essai sans volume : `podman run -d --name folio-test -p 127.0.0.1:8002:8000 -e SECRET_KEY=test-only-key folio:dev`, puis `podman logs folio-test`, `curl -sI http://127.0.0.1:8002/admin/` (302), `podman stop folio-test` (moins d'une seconde) et `podman rm folio-test`.
-- Compose (podman-compose 1.6.0 derrière `podman compose`) : `FOLIO_PORT=8002 podman compose up -d --build` (variable à redonner à chaque `up`, sinon port 8000), `podman compose logs folio`, `podman compose exec folio python manage.py ...`, `podman compose down` (garde les volumes `folio_db` / `folio_media`) ; utilisateur fictif sans saisie : `podman compose exec -e DJANGO_SUPERUSER_PASSWORD=... folio python manage.py createsuperuser --noinput --username ... --email ...`.
+- Compose (podman-compose derrière `podman compose`, forcé par `PODMAN_COMPOSE_PROVIDER=podman-compose` : voir « Pièges rencontrés ») : `FOLIO_PORT=8002 podman compose up -d --build` (variable à redonner à chaque `up`, sinon port 8000), `podman compose logs folio`, `podman compose exec folio python manage.py ...`, `podman compose down` (garde les volumes `folio_db` / `folio_media`) ; utilisateur fictif sans saisie : `podman compose exec -e DJANGO_SUPERUSER_PASSWORD=... folio python manage.py createsuperuser --noinput --username ... --email ...`.
 - Sauvegarde (service `folio` démarré) : `sh scripts/backup_db.sh` ; affiche le dossier créé dans `backups/` (bannière de podman-compose sur stderr, sans effet).
 - Restauration dans des volumes neufs, sans `up` préalable (il créerait une base vide) : `sh scripts/restore_backup.sh backups/<date>_<heure>` puis `podman compose up -d`. Essai sans toucher aux volumes `folio_*` : `COMPOSE="podman compose -p foliodst" sh scripts/restore_backup.sh ...` (projet jetable), puis `podman compose -p foliodst down -v`.
-- Instance jetable sur base vierge (recette, essai manuel) : `FOLIO_PORT=8002 podman compose -p foliorecette up -d --no-build`, puis `podman compose -p foliorecette down -v` ; pour `DEBUG=False` malgré le `.env` local, ajouter avant `up` `-f docker-compose.yml -f <fichier>` dont le service `folio` porte `environment: {DEBUG: "False"}` (gardé hors du projet).
+- Instance jetable sur base vierge (recette, essai manuel) : `FOLIO_PORT=8002 podman compose -p foliorecette up -d --no-build` (`--build` si l'image `localhost/folio:latest` est absente ou plus ancienne que le code ; vérifier par `podman images`), puis `podman compose -p foliorecette down -v` ; pour `DEBUG=False` malgré le `.env` local, ajouter avant `up` `-f docker-compose.yml -f <fichier>` dont le service `folio` porte `environment: {DEBUG: "False"}` (gardé hors du projet).
 - Ticket autonome (un ticket de `tasks/queue/` committé sur `master`), lancé depuis la racine :
   ```
   systemd-run --user --unit=folio-queue --collect \
@@ -305,7 +306,8 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 ### Versions figées
 
 - Machine de développement (constaté le 2026-12-08) : Python 3.15.2, Poetry 2.4.3,
-  Podman 6.2.1 (pas de Docker), Git 2.56.1, **pas de CLI `sqlite3`**.
+  Podman 6.2.1 (pas de Docker), Git 2.56.1, **pas de CLI `sqlite3`**. Constaté le 2026-12-11 :
+  Podman 5.8.9, podman-compose 1.5.0 et paquet `docker-compose-plugin` 5.7.0 installé.
 - Installées le 2026-12-08 (`poetry.lock`) : Django 6.1.4 (prend officiellement en charge
   3.15), django-unfold 0.112.0 (borné `<0.113` : API encore instable en 0.x),
   django-environ 0.14.0, whitenoise 6.12.0, gunicorn 27.0.1 (ces trois derniers ne déclarent
@@ -364,6 +366,7 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - **`podman compose down -v`** supprime aussi les volumes `folio_db` et `folio_media`, donc la base et les fichiers : réservé aux essais locaux, jamais sur le serveur.
 - **`down -v` ignore les volumes sans étiquette compose** (créés par un `podman run -v nom:...`), sans erreur : ne pas créer ainsi un volume du projet ; sinon `podman volume rm <nom>`, conteneurs arrêtés.
 - **zsh ne découpe pas une variable en mots** : `$COMPOSE up` échoue en ligne de commande (« commande introuvable ») ; écrire les essais dans un script lancé par `sh`, et vérifier qu'un état comparé n'est pas vide.
+- **`podman compose` choisit `docker-compose` s'il est installé** (paquet `docker-compose-plugin`, constaté le 2026-12-11) : il exige le socket `podman.socket`, inactif, et échoue (`failed to connect to the docker API at unix:///run/user/1000/podman/podman.sock`). Exporter `PODMAN_COMPOSE_PROVIDER=podman-compose` (ou le mettre devant chaque commande, `backup_db.sh` et `restore_backup.sh` compris), sans rien changer sur la machine. Le préfixe devient inutile si l'auteur désinstalle le plugin.
 - **`podman compose`** écrit sur stderr la bannière « Executing external compose provider » à chaque appel ; pour lire une sortie dans un script, rediriger `2>/dev/null`. Le conteneur s'appelle `folio_folio_1` (nommage de podman-compose ; Docker Compose dirait `folio-folio-1`) : toujours viser le service (`exec folio`), pas le nom du conteneur.
 - **Page d'admin avec un inline, même en lecture seule** : un POST de test sur la page de modification doit contenir `<related_name>-TOTAL_FORMS` et `-INITIAL_FORMS`, sinon rien n'est enregistré.
 - **Montant posté par un test** : l'écrire avec un point (`"1500.00"`) ; une virgule est refusée (« Saisissez un nombre. », `DecimalField` sans `localize`). Dans un navigateur, le champ `type="number"` envoie toujours un point.
