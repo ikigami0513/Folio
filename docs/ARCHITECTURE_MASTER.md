@@ -310,7 +310,9 @@ code de bac manuel.
 * **Section Dashboard Inventaire** : sélecteur `?inventory=all|<slug>`, cartes KPI
   (Références en stock, Alertes stock bas, Articles de récupération, Mouvements 7 derniers
   jours), tableau répartition par inventaire, tableau alertes stock bas, tableau 15 derniers
-  mouvements.
+  mouvements. Liens vers la liste filtrée « Stock bas » seulement là où la liste montre exactement les
+  articles comptés : nombre de chaque ligne de la répartition, carte d'un inventaire choisi ;
+  aucun lien sur la carte avec « Tous » (décidé le 2026-12-11).
 
 ### 7.4 Hors-périmètre V1 (`inventory`) & file `tasks/queue/`
 * **Hors-périmètre** : étiquettes QR/codes-barres PDF, transfert inter-inventaires dédié,
@@ -482,7 +484,18 @@ au stock `inventory` et ressources documentaires via `documents`.
 
   Callback en place depuis le 2026-12-09 : `config/dashboard.py` (`dashboard_callback`), seul
   module de `config/` qui importe une app, puisqu'il les assemble. Pas d'onglet tant que
-  `budget` est la seule partie : les onglets arriveront avec `inventory`.
+  `budget` est la seule partie : les onglets arriveront avec `inventory` (ticket 007).
+
+  Onglets (décidé le 2026-12-11) : **choisis par le serveur** (`?tab=<nom>`), une seule partie
+  rendue par page, sans JavaScript. `config/dashboard.py` assemble les parties, puis construit
+  `tabs_list` (un onglet par partie présente dans le contexte, donc déjà filtrée par les
+  permissions de chaque app) et `active_tab` ; `?tab=` absent, inconnu ou sans droit → premier
+  onglet disponible (Finances s'il existe). Chaque lien d'onglet garde la requête en cours et ne
+  change que `tab` (`?period=` et `?inventory=` conservés). Rendu par le gabarit
+  `unfold/helpers/tab_list.html` d'Unfold (gabarit interne, version bornée `<0.113`) ; aucune
+  partie → tableau de bord par défaut d'Unfold. Un formulaire GET d'une partie autre que la
+  première porte un champ caché `tab` ; ceux des Finances, onglet par défaut, n'en ont pas
+  besoin.
 
 ---
 
@@ -520,3 +533,5 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-10 | Section 7.1 : `StockMovement.item` en **`PROTECT`** (et non `CASCADE`) ; champ **`is_active`** ajouté à `InventoryItem` | L'historique ne s'efface jamais par accident ; l'admin, où les mouvements sont en lecture seule, refuserait déjà cette suppression. `is_active` permet de masquer un article devenu non supprimable |
 | 2026-12-11 | Section 7.2 : `bin_prefix` de `search_inventory()` filtre par **segments entiers** (et non par simple `istartswith`) | `A-4` trouvait aussi `A-40-1`, qui est un autre bac |
 | 2026-12-11 | Sections 7.2 et 7.3 : page **« Ajuster le stock »** (quantité libre, note) et service **`set_stock`** ajoutés au ticket 005 | Les actions ±1 unité ne permettent ni d'enregistrer un lot (100 vis), ni de corriger le stock après un comptage |
+| 2026-12-11 | Section 9 : onglets du tableau de bord **choisis par le serveur** (`?tab=`, gabarit `tab_list.html` d'Unfold, une partie rendue par page), et non par Alpine.js côté navigateur | L'état reste dans l'URL comme `?period=` et `?inventory=` (retour, favoris, envoi d'un formulaire GET) ; tout se teste au client de test ; aucun JavaScript à maintenir ; un rechargement est négligeable sur le réseau local |
+| 2026-12-11 | Section 7.3 : liens « Stock bas » du tableau de bord limités aux lignes de la répartition et à la carte d'un inventaire choisi | `LowStockFilter` de l'admin compte aussi les articles inactifs et ceux des inventaires inactifs, et l'admin refuse un paramètre d'URL sans filtre : avec « Tous », la liste ouverte contredirait le chiffre de la carte |

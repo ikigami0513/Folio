@@ -35,7 +35,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   libre, comptage), actions « Retirer 1 unité » / « Ajouter 1 unité », mouvements en ligne sur l'article, `StockMovementAdmin` en lecture seule.
 - [x] **006 — `inventory-dashboard-data`** (A) : `get_inventory_dashboard_context()` (indicateurs,
   répartition, stock bas, derniers mouvements), sans gabarit.
-- [ ] **007 — `inventory-dashboard-tabs`** (I) : onglets Finances / Inventaire du tableau de
+- [ ] **007 — `inventory-dashboard-tabs`** (A) : onglets Finances / Inventaire du tableau de
   bord, section Inventaire, sélecteur `?inventory=`.
 - [ ] **008 — `inventory-acceptance`** (I) : recette manuelle de l'extension sur base vierge.
 
