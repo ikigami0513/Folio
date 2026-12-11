@@ -24,6 +24,12 @@ from pathlib import Path
 # The orchestrator extracts and deletes it before staging/committing code.
 DRAFT_FILENAME = ".claude_next_ticket_draft.md"
 
+# Start time of a ticket, in its log names; read back to measure the whole run.
+TIMESTAMP_FORMAT = "%Y%m%d_%H%M%S"
+
+# Either one makes Claude Code bill the API instead of the claude.ai subscription.
+BILLED_AUTH_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
 # Strict allowlist for non-interactive execution.
 ALLOWED_TOOLS = [
     "Read",
@@ -98,6 +104,14 @@ def preflight_checks(config: RunConfig) -> None:
     """Verify required CLI tools and git repository health before running."""
     if shutil.which("claude") is None:
         sys.exit("Error: 'claude' CLI was not found in PATH.")
+
+    # The worktree gets a copy of this environment: a key here would be used silently.
+    billed = [name for name in BILLED_AUTH_VARIABLES if os.environ.get(name)]
+    if billed:
+        sys.exit(
+            f"Error: {', '.join(billed)} is set: Claude Code would bill the API "
+            "instead of the subscription. Unset it before running the queue."
+        )
 
     if shutil.which("poetry") is None:
         sys.exit("Error: 'poetry' CLI was not found in PATH.")
@@ -188,6 +202,7 @@ def parse_claude_payload(raw_stdout: str) -> dict[str, object]:
         "subtype": payload.get("subtype"),
         "num_turns": payload.get("num_turns"),
         "total_cost_usd": payload.get("total_cost_usd"),
+        "duration_ms": payload.get("duration_ms"),
         "permission_denials": payload.get("permission_denials", []),
         "result": payload.get("result", ""),
     }
@@ -199,6 +214,12 @@ def extract_pytest_tail(pytest_stdout: str, max_lines: int = 4) -> str:
     if not lines:
         return "(no pytest output)"
     return "\n".join(lines[-max_lines:])
+
+
+def format_duration(seconds: float) -> str:
+    """Render a duration for the review card, e.g. ``4 min 35 s`` or ``42 s``."""
+    minutes, secs = divmod(round(seconds), 60)
+    return f"{minutes} min {secs:02d} s" if minutes else f"{secs} s"
 
 
 def write_review_summary(
@@ -224,6 +245,14 @@ def write_review_summary(
     turns = meta.get("num_turns", "?")
     cost = meta.get("total_cost_usd")
     cost_str = f"${cost:.4f}" if isinstance(cost, (int, float)) else "N/A"
+    agent_ms = meta.get("duration_ms")
+    agent_str = (
+        format_duration(agent_ms / 1000) if isinstance(agent_ms, (int, float)) else "N/A"
+    )
+    # The timestamp is taken when the ticket starts: the difference covers the
+    # agent, the pytest gate and the commit.
+    started = datetime.strptime(timestamp, TIMESTAMP_FORMAT)
+    total_str = format_duration((datetime.now() - started).total_seconds())
     denials = meta.get("permission_denials") or []
     claude_notes = str(meta.get("result") or "").strip()
 
@@ -232,7 +261,10 @@ def write_review_summary(
         "",
         f"- **Date** : {datetime.now().strftime('%Y-%m-%d %H:%M')}",
         f"- **Branche** : `{branch_name}` (depuis `{base_branch}`)",
-        f"- **Tours Claude** : {turns} | **Coût estimé** : {cost_str}",
+        f"- **Tours Claude** : {turns} | **Durée de l'agent** : {agent_str} "
+        f"| **Durée totale** : {total_str}",
+        f"- **Équivalent API** : {cost_str} (estimation de Claude Code, "
+        "non facturée avec l'abonnement)",
     ]
 
     if denials:
@@ -299,7 +331,7 @@ def process_ticket(
     slug = ticket_path.stem
     branch_name = f"agent/{slug}"
     worktree_path = dirs["worktrees"] / slug
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now().strftime(TIMESTAMP_FORMAT)
     claude_log = dirs["logs"] / f"{slug}_{timestamp}_claude.json"
     pytest_log = dirs["logs"] / f"{slug}_{timestamp}_pytest.log"
 
