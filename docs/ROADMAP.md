@@ -28,7 +28,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   `InsufficientStockError`, création d'un article avec son mouvement `INITIAL`.
 - [x] **003 — `inventory-search`** (A) : `search_inventory()` (texte, inventaire, catégorie,
   préfixe de bac, état, en stock, stock bas), articles actifs seulement.
-- [ ] **004 — `inventory-admin-catalog`** (A) : `InventoryAdmin`, `ItemCategoryAdmin`,
+- [x] **004 — `inventory-admin-catalog`** (A) : `InventoryAdmin`, `ItemCategoryAdmin`,
   `InventoryItemAdmin` (colonnes, badges, filtres, recherche, quantité jamais modifiable
   directement) ; groupe « Inventaire & Stock » du menu latéral.
 - [ ] **005 — `inventory-admin-stock`** (A) : actions « Retirer 1 unité » / « Ajouter 1 unité »,

@@ -123,7 +123,14 @@ class SidebarTransferEntryTests(TestCase):
         response = self.client.get(reverse("admin:index"))
         titles = [group["title"] for group in response.context["sidebar_navigation"]]
         self.assertEqual(
-            titles, ["Vue d'ensemble", "Finances", "Coffre documentaire", "Administration"]
+            titles,
+            [
+                "Vue d'ensemble",
+                "Finances",
+                "Coffre documentaire",
+                "Inventaire & Stock",
+                "Administration",
+            ],
         )
 
     def test_entry_links_to_the_transfer_page_and_is_the_only_one_active(self) -> None:

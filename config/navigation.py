@@ -98,6 +98,15 @@ def sidebar_navigation(request: HttpRequest) -> list[dict[str, Any]]:
             ],
         },
         {
+            "title": "Inventaire & Stock",
+            "separator": True,
+            "items": [
+                _model_entry("Articles", "inventory_2", "inventory", "inventoryitem"),
+                _model_entry("Inventaires", "warehouse", "inventory", "inventory"),
+                _model_entry("Catégories d'articles", "sell", "inventory", "itemcategory"),
+            ],
+        },
+        {
             "title": "Administration",
             "separator": True,
             "items": [

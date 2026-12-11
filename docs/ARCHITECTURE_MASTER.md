@@ -469,7 +469,8 @@ au stock `inventory` et ressources documentaires via `documents`.
   En place depuis le 2026-12-09 (`config/navigation.py`, nommé par son chemin d'import dans
   `UNFOLD["SIDEBAR"]["navigation"]`) : groupes 1, 2, 3 et 6 ; *Finances* liste aussi la page
   « Nouveau virement interne ». Chaque entrée n'est montrée qu'aux utilisateurs qui peuvent
-  ouvrir sa page. Les entrées 4 et 5 s'ajouteront avec leurs apps.
+  ouvrir sa page. Groupe 4 en place depuis le 2026-12-11 : Articles, Inventaires, Catégories
+  d'articles. Le groupe 5 s'ajoutera avec son app.
 * **Dashboard modulaire (`UNFOLD["DASHBOARD_CALLBACK"]`)** : assemble
   `get_budget_dashboard_context(request)`, puis à terme
   `get_inventory_dashboard_context(request)` et `get_projects_dashboard_context(request)`
