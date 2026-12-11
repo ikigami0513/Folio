@@ -11,9 +11,15 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils.formats import localize
 
-from inventory.models import InventoryItem, MovementReason, StockMovement
+from inventory.models import (
+    QUANTITY_NEGATIVE_MESSAGE,
+    InventoryItem,
+    MovementReason,
+    StockMovement,
+)
 
 ITEM_NOT_FOUND_MESSAGE = "Cet article n'existe pas ou plus."
+STOCK_UNCHANGED_MESSAGE = "La quantité comptée est déjà celle du stock."
 INSUFFICIENT_STOCK_MESSAGE = (
     "Stock insuffisant pour « %(item)s » : %(requested)s à retirer, "
     "%(available)s en stock (unité : %(unit)s)."
@@ -77,6 +83,41 @@ def adjust_stock(
         item.save(update_fields=["quantity", "updated_at"])
         movement.save()
     return movement
+
+
+def set_stock(
+    item_id: int,
+    quantity: Decimal,
+    performed_by: AbstractUser | None = None,
+    reference_note: str = "",
+) -> StockMovement:
+    """Bring the stock of an item to a counted quantity, as an ``ADJUSTMENT``.
+
+    The difference is computed here, on the quantity read inside the
+    transaction: the one a page displayed may be stale by the time it is sent.
+
+    Raises ``ValidationError`` for an unknown item, an invalid quantity, or one
+    the stock already holds (nothing to record); nothing is written then.
+    """
+    # Before any arithmetic or comparison, which a NaN would crash.
+    quantity = InventoryItem._meta.get_field("quantity").clean(quantity, None)
+    if quantity < 0:
+        raise ValidationError(QUANTITY_NEGATIVE_MESSAGE)
+    with transaction.atomic():
+        try:
+            item = InventoryItem.objects.select_for_update().get(pk=item_id)
+        except InventoryItem.DoesNotExist as error:
+            raise ValidationError(ITEM_NOT_FOUND_MESSAGE) from error
+        delta = quantity - item.quantity
+        if delta == 0:
+            raise ValidationError(STOCK_UNCHANGED_MESSAGE)
+        return adjust_stock(
+            item_id,
+            delta,
+            MovementReason.ADJUSTMENT,
+            performed_by=performed_by,
+            reference_note=reference_note,
+        )
 
 
 def create_item(

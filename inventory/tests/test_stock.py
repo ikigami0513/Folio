@@ -11,15 +11,18 @@ from django.utils import timezone
 
 from inventory.models import (
     DELTA_ZERO_MESSAGE,
+    QUANTITY_NEGATIVE_MESSAGE,
     InventoryItem,
     MovementReason,
     StockMovement,
 )
 from inventory.services.stock import (
     ITEM_NOT_FOUND_MESSAGE,
+    STOCK_UNCHANGED_MESSAGE,
     InsufficientStockError,
     adjust_stock,
     create_item,
+    set_stock,
 )
 from inventory.tests.factories import make_category, make_inventory, make_item
 
@@ -132,6 +135,58 @@ class AdjustStockTests(StockAssertions):
     def test_unknown_item(self) -> None:
         with self.assertRaises(ValidationError) as caught:
             adjust_stock(0, Decimal("1.00"), MovementReason.RESTOCK)
+        self.assertEqual(caught.exception.messages, [ITEM_NOT_FOUND_MESSAGE])
+
+
+class SetStockTests(StockAssertions):
+    def test_count_records_the_exact_difference(self) -> None:
+        user = get_user_model().objects.create_user("alice-fictive")
+        for counted, delta in [("7.25", "2.25"), ("2.00", "-5.25"), ("0.00", "-2.00")]:
+            with self.subTest(counted=counted):
+                item = InventoryItem.objects.first() or make_item(quantity=Decimal("5.00"))
+                movement = set_stock(
+                    item.pk, Decimal(counted), performed_by=user, reference_note="Comptage fictif"
+                )
+                movement.refresh_from_db()
+                self.assertQuantity(item, counted)
+                self.assertEqual(str(movement.delta), delta)
+                self.assertEqual(str(movement.quantity_after), counted)
+                self.assertEqual(movement.reason, MovementReason.ADJUSTMENT)
+                self.assertEqual(movement.performed_by, user)
+                self.assertEqual(movement.reference_note, "Comptage fictif")
+        self.assertEqual(StockMovement.objects.count(), 3)
+
+    def test_item_changed_meanwhile_does_not_skew_the_result(self) -> None:
+        item = make_item(quantity=Decimal("10.00"))
+        adjust_stock(item.pk, Decimal("-4.00"), MovementReason.CONSUMED)
+        self.assertEqual(item.quantity, Decimal("10.00"))  # stale
+        movement = set_stock(item.pk, Decimal("8.00"))
+        self.assertEqual(str(movement.delta), "2.00")
+        self.assertQuantity(item, "8.00")
+
+    def test_refusals_write_nothing(self) -> None:
+        item = make_item(quantity=Decimal("5.00"))
+        for quantity, message in [
+            ("5.00", STOCK_UNCHANGED_MESSAGE),
+            ("5", STOCK_UNCHANGED_MESSAGE),
+            ("-1.00", QUANTITY_NEGATIVE_MESSAGE),
+            ("1.001", None),
+            ("123456789.00", None),
+            ("NaN", None),
+            ("sNaN", None),
+            ("Infinity", None),
+        ]:
+            with self.subTest(quantity=quantity):
+                with self.assertRaises(ValidationError) as caught:
+                    set_stock(item.pk, Decimal(quantity))
+                if message:
+                    self.assertEqual(caught.exception.messages, [message])
+                self.assertQuantity(item, "5.00")
+                self.assertFalse(StockMovement.objects.exists())
+
+    def test_unknown_item(self) -> None:
+        with self.assertRaises(ValidationError) as caught:
+            set_stock(0, Decimal("1.00"))
         self.assertEqual(caught.exception.messages, [ITEM_NOT_FOUND_MESSAGE])
 
 

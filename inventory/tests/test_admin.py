@@ -206,8 +206,10 @@ class ItemChangeTests(AdminLoginMixin, TestCase):
             category=make_category(),
             quantity=Decimal("5.00"),
         )
+        # The read-only history still renders its formset counters in the page.
+        counters = {"movements-TOTAL_FORMS": "1", "movements-INITIAL_FORMS": "1"}
         response = self.client.post(
-            change_url(item), item_data(name="Vis renommée", quantity="99")
+            change_url(item), item_data(name="Vis renommée", quantity="99", **counters)
         )
         self.assertRedirects(response, CHANGELIST_URL)
         item.refresh_from_db()
@@ -337,6 +339,9 @@ class ItemDeleteTests(AdminLoginMixin, TestCase):
         for response in [self.client.get(url), self.client.post(url, {"post": "yes"})]:
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.context["protected"])
+            # Otherwise the page would blame a missing permission instead.
+            self.assertFalse(response.context["perms_lacking"])
+            self.assertContains(response, "Mouvement de stock: ")
         self.assertTrue(InventoryItem.objects.filter(pk=self.item.pk).exists())
 
     def test_moved_item_refused_by_the_bulk_action(self) -> None:
@@ -346,6 +351,7 @@ class ItemDeleteTests(AdminLoginMixin, TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context["protected"])
+        self.assertFalse(response.context["perms_lacking"])
         self.assertTrue(InventoryItem.objects.filter(pk=self.item.pk).exists())
 
     def test_item_that_never_moved_is_deleted(self) -> None:
@@ -356,7 +362,13 @@ class ItemDeleteTests(AdminLoginMixin, TestCase):
 
 
 class SidebarInventoryEntriesTests(TestCase):
-    TITLES = ["Articles", "Inventaires", "Catégories d'articles"]
+    TITLES = ["Articles", "Mouvements de stock", "Inventaires", "Catégories d'articles"]
+    VIEW_CODENAMES = [
+        "view_inventoryitem",
+        "view_stockmovement",
+        "view_inventory",
+        "view_itemcategory",
+    ]
 
     @staticmethod
     def entries(response) -> dict[str, dict]:
@@ -374,7 +386,7 @@ class SidebarInventoryEntriesTests(TestCase):
         self.client.force_login(user)
 
     def test_entries_shown_with_permissions(self) -> None:
-        self.login_with("view_inventoryitem", "view_inventory", "view_itemcategory")
+        self.login_with(*self.VIEW_CODENAMES)
         entries = self.entries(self.client.get(reverse("admin:index")))
         self.assertEqual(list(entries), self.TITLES)
         for title, entry in entries.items():
@@ -391,7 +403,7 @@ class SidebarInventoryEntriesTests(TestCase):
 
     def test_only_the_current_entry_is_active(self) -> None:
         # Unfold compares by inclusion: "inventory" must not light up for "inventoryitem".
-        self.login_with("view_inventoryitem", "view_inventory", "view_itemcategory")
+        self.login_with(*self.VIEW_CODENAMES)
         for title, entry in self.entries(self.client.get(reverse("admin:index"))).items():
             with self.subTest(page=title):
                 on_page = self.entries(self.client.get(entry["link"]))
