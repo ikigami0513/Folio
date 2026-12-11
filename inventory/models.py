@@ -7,6 +7,7 @@ import uuid
 from decimal import Decimal
 from pathlib import PurePath
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator, validate_slug
 from django.db import models
@@ -19,6 +20,7 @@ PHOTO_EXTENSIONS = ["jpg", "jpeg", "png", "webp"]
 
 QUANTITY_NEGATIVE_MESSAGE = "La quantité ne peut pas être négative."
 MIN_STOCK_ALERT_NEGATIVE_MESSAGE = "Le seuil d'alerte ne peut pas être négatif."
+DELTA_ZERO_MESSAGE = "Un mouvement de stock ne peut pas être nul."
 
 
 def item_photo_path(instance: "InventoryItem", filename: str) -> str:
@@ -128,8 +130,13 @@ class InventoryItem(models.Model):
         related_name="inventory_items",
         verbose_name="documents",
     )
+    is_active = models.BooleanField(
+        "actif",
+        default=True,
+        help_text="Décocher pour masquer un article dont l'historique empêche la suppression.",
+    )
     created_at = models.DateTimeField("créé le", auto_now_add=True)
-    updated_at = models.DateTimeField("modifié le", auto_now=True)
+    updated_at =models.DateTimeField("modifié le", auto_now=True)
 
     class Meta:
         verbose_name = "article"
@@ -178,3 +185,61 @@ class InventoryItem(models.Model):
     def cabinet_code(self) -> str:
         """First segment of the bin code: the piece of furniture."""
         return self.bin_code.split("-", 1)[0]
+
+
+class MovementReason(models.TextChoices):
+    """Why a quantity changed."""
+
+    INITIAL = "INITIAL", "Stock initial"
+    RESTOCK = "RESTOCK", "Réapprovisionnement"
+    CONSUMED = "CONSUMED", "Consommé"
+    PROJECT_USE = "PROJECT_USE", "Utilisé dans un projet"
+    ADJUSTMENT = "ADJUSTMENT", "Correction de stock"
+
+
+class StockMovement(models.Model):
+    """One change of an item's quantity, written by ``services/stock.py`` only.
+
+    ``item`` is ``PROTECT`` so that no deletion can erase the stock history; an
+    item that has moved is hidden through ``InventoryItem.is_active`` instead.
+    """
+
+    item = models.ForeignKey(
+        InventoryItem, on_delete=models.PROTECT, related_name="movements", verbose_name="article"
+    )
+    delta = models.DecimalField(
+        "variation",
+        max_digits=10,
+        decimal_places=2,
+        help_text="Positive pour une entrée, négative pour une sortie.",
+    )
+    quantity_after = models.DecimalField(
+        "quantité après mouvement", max_digits=10, decimal_places=2
+    )
+    reason = models.CharField("motif", max_length=20, choices=MovementReason)
+    performed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="stock_movements",
+        verbose_name="effectué par",
+    )
+    reference_note = models.CharField("note", max_length=255, blank=True)
+    created_at = models.DateTimeField("créé le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "mouvement de stock"
+        verbose_name_plural = "mouvements de stock"
+        # "-id" settles the order of movements created at the same instant.
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(delta=Decimal("0.00")),
+                name="stockmovement_delta_not_zero",
+                violation_error_message=DELTA_ZERO_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.item} : {self.delta:+}"

@@ -23,7 +23,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 
 - [x] **001 — `inventory-models-and-bins`** (A) : app `inventory` ; `Inventory`, `ItemCategory`,
   `InventoryItem` (contraintes, photo, documents) ; `normalize_bin_code()` ; migration.
-- [ ] **002 — `inventory-stock-movements`** (A) : modèle `StockMovement`, champ
+- [x] **002 — `inventory-stock-movements`** (A) : modèle `StockMovement`, champ
   `InventoryItem.is_active` ; `adjust_stock()`,
   `InsufficientStockError`, création d'un article avec son mouvement `INITIAL`.
 - [ ] **003 — `inventory-search`** (A) : `search_inventory()` (texte, inventaire, catégorie,
