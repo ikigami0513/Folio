@@ -26,7 +26,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 - [x] **002 — `inventory-stock-movements`** (A) : modèle `StockMovement`, champ
   `InventoryItem.is_active` ; `adjust_stock()`,
   `InsufficientStockError`, création d'un article avec son mouvement `INITIAL`.
-- [ ] **003 — `inventory-search`** (A) : `search_inventory()` (texte, inventaire, catégorie,
+- [x] **003 — `inventory-search`** (A) : `search_inventory()` (texte, inventaire, catégorie,
   préfixe de bac, état, en stock, stock bas), articles actifs seulement.
 - [ ] **004 — `inventory-admin-catalog`** (A) : `InventoryAdmin`, `ItemCategoryAdmin`,
   `InventoryItemAdmin` (colonnes, badges, filtres, recherche, quantité jamais modifiable
