@@ -312,7 +312,8 @@ code de bac manuel.
   jours), tableau répartition par inventaire, tableau alertes stock bas, tableau 15 derniers
   mouvements. Liens vers la liste filtrée « Stock bas » seulement là où la liste montre exactement les
   articles comptés : nombre de chaque ligne de la répartition, carte d'un inventaire choisi ;
-  aucun lien sur la carte avec « Tous » (décidé le 2026-12-11).
+  aucun lien sur la carte avec « Tous » (décidé le 2026-12-11), ni sur un nombre nul. En place
+  depuis le 2026-12-11 (`inventory/templates/inventory/dashboard.html`, onglet Inventaire).
 
 ### 7.4 Hors-périmètre V1 (`inventory`) & file `tasks/queue/`
 * **Hors-périmètre** : étiquettes QR/codes-barres PDF, transfert inter-inventaires dédié,
@@ -483,8 +484,8 @@ au stock `inventory` et ressources documentaires via `documents`.
   dans un template organisé en onglets par domaine (**Finances** actif par défaut).
 
   Callback en place depuis le 2026-12-09 : `config/dashboard.py` (`dashboard_callback`), seul
-  module de `config/` qui importe une app, puisqu'il les assemble. Pas d'onglet tant que
-  `budget` est la seule partie : les onglets arriveront avec `inventory` (ticket 007).
+  module de `config/` qui importe une app, puisqu'il les assemble. Onglets Finances /
+  Inventaire en place depuis le 2026-12-11 (ticket 007).
 
   Onglets (décidé le 2026-12-11) : **choisis par le serveur** (`?tab=<nom>`), une seule partie
   rendue par page, sans JavaScript. `config/dashboard.py` assemble les parties, puis construit
@@ -535,3 +536,4 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-11 | Sections 7.2 et 7.3 : page **« Ajuster le stock »** (quantité libre, note) et service **`set_stock`** ajoutés au ticket 005 | Les actions ±1 unité ne permettent ni d'enregistrer un lot (100 vis), ni de corriger le stock après un comptage |
 | 2026-12-11 | Section 9 : onglets du tableau de bord **choisis par le serveur** (`?tab=`, gabarit `tab_list.html` d'Unfold, une partie rendue par page), et non par Alpine.js côté navigateur | L'état reste dans l'URL comme `?period=` et `?inventory=` (retour, favoris, envoi d'un formulaire GET) ; tout se teste au client de test ; aucun JavaScript à maintenir ; un rechargement est négligeable sur le réseau local |
 | 2026-12-11 | Section 7.3 : liens « Stock bas » du tableau de bord limités aux lignes de la répartition et à la carte d'un inventaire choisi | `LowStockFilter` de l'admin compte aussi les articles inactifs et ceux des inventaires inactifs, et l'admin refuse un paramètre d'URL sans filtre : avec « Tous », la liste ouverte contredirait le chiffre de la carte |
+| 2026-12-11 | Section 9 : phrase « Pas d'onglet tant que `budget` est la seule partie » remplacée (onglets en place, ticket 007) ; section 7.3 : pas de lien « Stock bas » sur un nombre nul | La phrase était devenue fausse ; un lien vers une liste vide n'apporte rien |

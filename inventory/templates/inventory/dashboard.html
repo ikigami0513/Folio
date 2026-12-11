@@ -1,0 +1,163 @@
+{% load unfold %}
+{% comment %}
+Inventory part of the admin home page (docs/ARCHITECTURE_MASTER.md section 7.3).
+Context: "dashboard", an inventory.services.dashboard.InventoryDashboard. Read only.
+
+"Stock bas" links open the item list filtered by LowStockFilter, which also
+counts inactive items and those of inactive inventories. They are only given
+where that list shows exactly the items counted here: active items of one
+active inventory (a breakdown line, or the card when an inventory is chosen).
+{% endcomment %}
+{% url "admin:inventory_inventoryitem_changelist" as items_url %}
+
+<div class="flex flex-col gap-8">
+
+    {# Inventory selector: GET, with the tab kept so the page stays on Inventory. #}
+    <div class="flex flex-col gap-4 justify-between md:flex-row md:items-center">
+        <h2 class="font-semibold text-2xl text-important">Inventaire : {% if dashboard.selected_inventory %}{{ dashboard.selected_inventory }}{% else %}tous les inventaires{% endif %}</h2>
+
+        <form method="get" class="flex flex-row flex-wrap gap-2 items-center">
+            <input type="hidden" name="tab" value="inventory">
+            <select name="inventory" aria-label="Inventaire"
+                    class="bg-white border border-base-200 font-medium px-3 py-2 rounded-default shadow-xs text-sm dark:bg-base-900 dark:border-base-700 dark:scheme-dark">
+                <option value="all"{% if dashboard.selected_slug == "all" %} selected{% endif %}>Tous</option>
+                {% for inventory in dashboard.inventories %}
+                    <option value="{{ inventory.slug }}"{% if dashboard.selected_slug == inventory.slug %} selected{% endif %}>{{ inventory }}</option>
+                {% endfor %}
+            </select>
+            {% component "unfold/components/button.html" with submit=1 %}
+                Afficher
+            {% endcomponent %}
+        </form>
+    </div>
+
+    {% if dashboard.invalid_inventory %}
+        {% include "unfold/helpers/messages/warning.html" with message="Inventaire inconnu ou inactif : tous les inventaires sont affichés." %}
+    {% endif %}
+
+    {# 1. KPI cards. #}
+    <div class="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
+        {% component "unfold/components/card.html" with title="Références en stock" %}
+            <p class="font-semibold tabular-nums text-2xl text-important">{{ dashboard.in_stock_count }}</p>
+        {% endcomponent %}
+        {% component "unfold/components/card.html" with title="Alertes stock bas" %}
+            <p class="font-semibold tabular-nums text-2xl text-important">{{ dashboard.low_stock_count }}</p>
+            {% if dashboard.selected_inventory and dashboard.low_stock_count %}
+                <p class="mt-1 text-sm"><a class="text-primary-600 underline dark:text-primary-500" href="{{ items_url }}?low_stock=yes&amp;is_active__exact=1&amp;inventory__id__exact={{ dashboard.selected_inventory.pk }}">Voir les articles en stock bas</a></p>
+            {% endif %}
+        {% endcomponent %}
+        {% component "unfold/components/card.html" with title="Articles de récupération" %}
+            <p class="font-semibold tabular-nums text-2xl text-important">{{ dashboard.salvaged_count }}</p>
+        {% endcomponent %}
+        {% if dashboard.can_view_movements %}
+            {% component "unfold/components/card.html" with title="Mouvements 7 derniers jours" %}
+                <p class="font-semibold tabular-nums text-2xl text-important">{{ dashboard.movements_last_7_days }}</p>
+            {% endcomponent %}
+        {% endif %}
+    </div>
+
+    {# 2. Breakdown by inventory. #}
+    <section>
+        <h3 class="font-semibold mb-2 text-important">Répartition par inventaire</h3>
+        <div class="bg-white border border-base-200 overflow-x-auto rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+            <table class="text-sm w-full">
+                <thead>
+                    <tr class="bg-base-50 dark:bg-white/[.02]">
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Inventaire</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Articles</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">En stock</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Stock bas</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in dashboard.rows %}
+                        <tr>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ row.inventory }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ row.item_count }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ row.in_stock_count }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">
+                                {% if row.low_stock_count %}
+                                    <a class="text-primary-600 underline dark:text-primary-500" href="{{ items_url }}?low_stock=yes&amp;is_active__exact=1&amp;inventory__id__exact={{ row.inventory.pk }}">{{ row.low_stock_count }}</a>
+                                {% else %}
+                                    0
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="100" class="border-t border-base-200 px-3 py-2 text-subtle dark:border-base-800">Aucun inventaire actif.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    {# 3. Low stock alerts. #}
+    <section>
+        <h3 class="font-semibold mb-2 text-important">Alertes stock bas</h3>
+        <div class="bg-white border border-base-200 overflow-x-auto rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+            <table class="text-sm w-full">
+                <thead>
+                    <tr class="bg-base-50 dark:bg-white/[.02]">
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Article</th>
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Emplacement</th>
+                        <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Catégorie</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Quantité</th>
+                        <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Seuil d'alerte</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in dashboard.low_stock_items %}
+                        <tr>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800"><a class="text-primary-600 underline dark:text-primary-500" href="{% url 'admin:inventory_inventoryitem_change' item.pk %}">{{ item }}</a></td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ item.full_location }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ item.category }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ item.quantity|floatformat:"-2" }} {{ item.unit }}</td>
+                            <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ item.min_stock_alert|floatformat:"-2" }} {{ item.unit }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="100" class="border-t border-base-200 px-3 py-2 text-subtle dark:border-base-800">Aucun article en stock bas.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    {# 4. Recent movements, only for users who may open the stock history. #}
+    {% if dashboard.can_view_movements %}
+        <section>
+            <h3 class="font-semibold mb-2 text-important">Derniers mouvements de stock</h3>
+            <div class="bg-white border border-base-200 overflow-x-auto rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+                <table class="text-sm w-full">
+                    <thead>
+                        <tr class="bg-base-50 dark:bg-white/[.02]">
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Date</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Article</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Emplacement</th>
+                            <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Variation</th>
+                            <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Quantité après</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Motif</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Par</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for movement in dashboard.recent_movements %}
+                            {% with item=movement.item %}
+                                <tr>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums whitespace-nowrap dark:border-base-800">{{ movement.created_at|date:"d/m/Y H:i" }}</td>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800"><a class="text-primary-600 underline dark:text-primary-500" href="{% url 'admin:inventory_inventoryitem_change' item.pk %}">{{ item }}</a></td>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ item.full_location }}</td>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{% if movement.delta > 0 %}+{% endif %}{{ movement.delta|floatformat:"-2" }} {{ item.unit }}</td>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ movement.quantity_after|floatformat:"-2" }} {{ item.unit }}</td>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ movement.get_reason_display }}</td>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ movement.performed_by|default:"—" }}</td>
+                                </tr>
+                            {% endwith %}
+                        {% empty %}
+                            <tr><td colspan="100" class="border-t border-base-200 px-3 py-2 text-subtle dark:border-base-800">Aucun mouvement de stock.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% endif %}
+</div>
