@@ -4,7 +4,7 @@
 Inventory section for the inventory asked in the URL (``?inventory=all|<slug>``).
 The items counted are always those of ``search_inventory()`` (active items of the
 active inventories): no stock rule is restated here and nothing is written.
-``config/dashboard.py`` will assemble it with the other apps' parts (ticket 007).
+``config/dashboard.py`` assembles it with the other apps' parts, one tab each.
 
 The number of queries is fixed, whatever the number of inventories, items or
 movements: counts are grouped by inventory in SQL, and the recent movements are
