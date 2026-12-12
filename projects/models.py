@@ -16,6 +16,10 @@ from django.utils import timezone
 
 BUDGET_LIMIT_NEGATIVE_MESSAGE = "Le budget maximum ne peut pas être négatif."
 ASSIGNEE_NOT_MEMBER_MESSAGE = "Le responsable doit être membre du projet."
+DURATION_NOT_POSITIVE_MESSAGE = "La durée doit être d’au moins une minute."
+# Shared by every model linked both to a project and to one of its tasks
+# (ExternalLink here, SupplyItem in ticket 013).
+TASK_OTHER_PROJECT_MESSAGE = "La tâche doit appartenir au projet."
 
 
 class ProjectCategory(models.Model):
@@ -269,3 +273,163 @@ class Task(models.Model):
         else:
             self.completed_at = None
         super().save(*args, **kwargs)
+
+
+class SessionLog(models.Model):
+    """Journal entry of a work session on a project.
+
+    ``duration_minutes`` is ``NULL`` (not noted) or ``>= 1``: a logged session has
+    always lasted, and ``0`` would go unnoticed in a sum of time spent. Create
+    entries through ``log_session()``, which also copies ``next_step`` into
+    ``project.next_action``.
+    """
+
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="session_logs",
+        verbose_name="projet",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="project_session_logs",
+        verbose_name="auteur",
+    )
+    # A reference to the function: evaluated for each new entry, not at import.
+    date = models.DateField("date", default=timezone.localdate)
+    duration_minutes = models.PositiveSmallIntegerField(
+        "durée (minutes)",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1, message=DURATION_NOT_POSITIVE_MESSAGE)],
+    )
+    summary = models.TextField("résumé")
+    next_step = models.CharField("prochaine étape", max_length=255, blank=True)
+    created_at = models.DateTimeField("créée le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "session de travail"
+        verbose_name_plural = "sessions de travail"
+        # Most recent first: the dashboard shows the last session (ticket 018).
+        ordering = ["-date", "-pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(duration_minutes__gte=1) | Q(duration_minutes__isnull=True),
+                name="sessionlog_duration_minutes_positive",
+                violation_error_message=DURATION_NOT_POSITIVE_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.project} — {self.date.isoformat()}"
+
+
+class DecisionStatus(models.TextChoices):
+    """State of a project decision."""
+
+    PROPOSED = "PROPOSED", "Proposée"
+    ACCEPTED = "ACCEPTED", "Acceptée"
+    SUPERSEDED = "SUPERSEDED", "Remplacée"
+
+
+class ProjectDecision(models.Model):
+    """A decision taken (or proposed) on a project, with its context."""
+
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="decisions", verbose_name="projet"
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="project_decisions",
+        verbose_name="auteur",
+    )
+    title = models.CharField("titre", max_length=200)
+    status = models.CharField(
+        "statut", max_length=15, choices=DecisionStatus, default=DecisionStatus.ACCEPTED
+    )
+    context = models.TextField("contexte", blank=True)
+    decision = models.TextField("décision")
+    created_at = models.DateTimeField("créée le", auto_now_add=True)
+    updated_at = models.DateTimeField("modifiée le", auto_now=True)
+
+    class Meta:
+        verbose_name = "décision"
+        verbose_name_plural = "décisions"
+        # Views sort decisions themselves (ticket 016).
+        ordering = ["pk"]
+
+    def __str__(self) -> str:
+        return self.title
+
+
+class LinkType(models.TextChoices):
+    """Kind of external resource a link points to."""
+
+    REPO = "REPO", "Dépôt de code"
+    ISSUE_PR = "ISSUE_PR", "Ticket / PR"
+    DOC = "DOC", "Documentation"
+    SUPPLIER = "SUPPLIER", "Fournisseur"
+    TUTORIAL = "TUTORIAL", "Tutoriel"
+    OTHER = "OTHER", "Autre"
+
+
+class ExternalLink(models.Model):
+    """A URL useful to a project, optionally attached to one of its tasks.
+
+    ``task`` is ``SET_NULL``: deleting a task keeps the link on the project.
+    """
+
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="external_links",
+        verbose_name="projet",
+    )
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="external_links",
+        verbose_name="tâche",
+    )
+    title = models.CharField("titre", max_length=200)
+    url = models.URLField("adresse", max_length=500)
+    link_type = models.CharField(
+        "type de lien", max_length=10, choices=LinkType, default=LinkType.OTHER
+    )
+    notes = models.TextField("notes", blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="project_external_links",
+        verbose_name="créé par",
+    )
+    created_at = models.DateTimeField("créé le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "lien externe"
+        verbose_name_plural = "liens externes"
+        # Views sort links themselves (ticket 016).
+        ordering = ["pk"]
+
+    def __str__(self) -> str:
+        return self.title
+
+    def clean(self) -> None:
+        """Refuse a task that belongs to another project.
+
+        Identifiers are tested, as in ``Task.clean()``: ``self.project`` raises
+        ``RelatedObjectDoesNotExist`` on a link without a project, a case that
+        ``full_clean()`` reports on the ``project`` field itself.
+        """
+        super().clean()
+        if self.task_id is None or self.project_id is None:
+            return
+        same_project = Task.objects.filter(
+            pk=self.task_id, project_id=self.project_id
+        ).exists()
+        if not same_project:
+            raise ValidationError({"task": TASK_OTHER_PROJECT_MESSAGE})
