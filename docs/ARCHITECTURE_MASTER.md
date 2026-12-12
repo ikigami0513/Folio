@@ -443,7 +443,14 @@ au stock `inventory` et ressources documentaires via `documents`.
     donnée n'est jamais remplacée), puis `full_clean()` avant l'écriture ; aucun contrôle de
     droits. Le remplissage n'est pas dans le modèle : le formulaire d'admin refuserait un
     champ obligatoire vide avant toute validation du modèle, et `objects.create()` ne passe
-    pas par `full_clean()`.
+    pas par `full_clean()`. Refuse `status = TAKEN_FROM_STOCK`
+    (`TAKEN_FROM_STOCK_RESERVED_MESSAGE`, sous `status`).
+  * **`TAKEN_FROM_STOCK` est réservé à `consume_supply_from_inventory()`** (décidé le
+    2026-12-12) : posé à la main, le stock ne baisserait pas et le prélèvement serait ensuite
+    refusé comme « déjà fait ». Ni `create_supply()` ni l'admin ne le posent ou ne le
+    retirent ; une fourniture prise dans un stock que Folio ne suit pas passe en `RECEIVED`
+    avec un prix de `0.00` (même total). Pas de règle dans le modèle : `clean()` ne peut pas
+    distinguer un prélèvement d'une saisie.
   * `effective_unit_price` = `actual_unit_price` sinon `estimated_unit_price` sinon
     `Decimal("0.00")`.
   * `line_total` = `(quantity * effective_unit_price).quantize(Decimal("0.01"),
@@ -458,7 +465,8 @@ au stock `inventory` et ressources documentaires via `documents`.
     TAKEN_FROM_STOCK`, appelle `inventory.services.stock.adjust_stock(item_id=...,
     delta=-quantity, reason="PROJECT_USE", performed_by=user, reference_note=f"Projet :
     {project.name}")`, passe `status = TAKEN_FROM_STOCK` et sauvegarde (laisse remonter
-    `InsufficientStockError`).
+    `InsufficientStockError`). Un article inactif (`is_active=False`) reste prélevable :
+    `adjust_stock` ne le contrôle pas et le stock existe physiquement.
 * **Journaux (`sessions.py`)** : `log_session(*, project, author, summary, next_step="",
   **fields)` crée le `SessionLog` et met à jour `project.next_action` si `next_step` non vide
   dans `transaction.atomic()`.
@@ -480,7 +488,10 @@ au stock `inventory` et ressources documentaires via `documents`.
   le formulaire d'ajout, complétés par le service) ; `autocomplete_fields = ["inventory_item"]` ; colonnes `project`,
   `name`, `quantity` + `unit`, `status`, stock disponible dans l'inventaire lié, fournisseur
   (lien cliquable), total calculé ; actions en masse **« Prélever dans l'inventaire
-  (Stock) »**, **« Marquer comme Commandé »**, **« Marquer comme Reçu »**.
+  (Stock) »**, **« Marquer comme Commandé »**, **« Marquer comme Reçu »**. Le champ `status`
+  du formulaire ne propose pas `TAKEN_FROM_STOCK` et passe en lecture seule une fois ce
+  statut atteint ; les deux actions « Marquer comme… » ignorent ces lignes avec un
+  avertissement (section 8.2).
 * **`SessionLogAdmin`**, **`ProjectDecisionAdmin`**, **`ExternalLinkAdmin`**,
   **`ProjectCategoryAdmin`**, **`LinkTypeAdmin`**.
 * **Section Dashboard Projets (4 blocs)** :
@@ -605,3 +616,4 @@ ticket 011 : voir le journal (section 11) et la section 8.1.
 | 2026-12-12 | Section 8.1 : **validation de `SupplyItem` par validateurs de champ et contraintes `CHECK`** (`quantity > 0`, prix `NULL` ou `>= 0`, noms des contraintes et des messages fixés) au lieu de `clean()`, qui ne garde que la tâche d'un autre projet ; tri par défaut `["pk"]` | Relecture du brouillon du ticket 013 : même règle que `Project.budget_limit` et `SessionLog.duration_minutes` ; l'erreur s'affiche sous le champ et la base refuse aussi un `update()` |
 | 2026-12-12 | Sections 8.1, 8.2 et 8.3 : **remplissage de `project` (depuis `task`) et de `name` (depuis `inventory_item`) déplacé du modèle vers le service `create_supply()`**, seul chemin de création ; `SupplyItemAdmin` l'appelle à l'ajout | Dans `clean()`, le remplissage arriverait après le refus du champ obligatoire vide par `full_clean()` ; dans l'admin, le formulaire refuse ce champ avant même le modèle ; `objects.create()` ne valide rien. Motif déjà suivi par `create_item` et `create_project` |
 | 2026-12-12 | Section 8.2 : **`grand_total`** = somme de toutes les lignes, **`budget_remaining`** = `budget_limit - grand_total`, négatif en cas de dépassement, **`is_over_budget`** strict ; `None` sans budget | Définitions laissées implicites, relevées à la relecture du brouillon du ticket 013 ; un reste négatif dit de combien le budget est dépassé |
+| 2026-12-12 | Sections 8.2 et 8.3 : **`TAKEN_FROM_STOCK` réservé à `consume_supply_from_inventory()`** (option B) : `create_supply()` le refuse (`TAKEN_FROM_STOCK_RESERVED_MESSAGE`, ticket 014), le formulaire d'admin ne le propose pas et le verrouille une fois atteint, les actions « Marquer comme… » ignorent ces lignes (ticket 017) ; article inactif prélevable | Relevé à la revue du ticket 013 : posé à la main, le statut laisserait le stock inchangé et ferait refuser le prélèvement ; le retirer à la main laisserait un stock baissé sans fourniture prélevée. Un stock non suivi se note en `RECEIVED` à `0.00` (même total) |
