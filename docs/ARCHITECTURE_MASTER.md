@@ -345,7 +345,9 @@ au stock `inventory` et ressources documentaires via `documents`.
   related_name=`"project_memberships"`), `role` (`OWNER`, `EDITOR`, `VIEWER`,
   default=`EDITOR`), `joined_at`. Contrainte `UniqueConstraint(fields=["project", "user"])`.
   Création d'un `Project` -> créateur ajouté automatiquement en `OWNER`. Interdiction de
-  supprimer ou rétrograder le dernier `OWNER`.
+  supprimer ou rétrograder le dernier `OWNER`. Le retrait d'un membre (`remove_member`) vide
+  `assignee` des tâches du projet qui lui sont confiées, dans le même `atomic()` (décidé le
+  2026-12-12, ancien point ouvert n° 3) ; ses tâches dans d'autres projets ne changent pas.
 * **`Task`** : `project` (`ForeignKey(Project)`, CASCADE, related_name=`"tasks"`), `title`
   (`CharField(max_length=200)`), `description`, `status` (`TODO`, `IN_PROGRESS`, `WAITING`,
   `DONE`, default=`TODO`), `priority` (`LOW`, `MEDIUM`, `HIGH`, default=`MEDIUM`),
@@ -475,7 +477,9 @@ au stock `inventory` et ressources documentaires via `documents`.
 
 ### 8.3 Interface Unfold (`projects/admin.py`)
 * **`ProjectAdmin`** : colonnes nom, catégorie, statut (badge), `next_action`, tâches
-  ouvertes, budget fournitures (`grand_total / budget_limit`) ; inlines
+  ouvertes (statut autre que `DONE`, par `annotate(Count(..., filter=...))`, ticket 015),
+  budget fournitures (`grand_total / budget_limit`, ticket 017 : `project_supply_totals` par
+  ligne ferait une requête par projet) ; inlines
   `ProjectMembershipInline` (éditable par `OWNER` uniquement) et `ExternalLinkInline` ;
   `autocomplete_fields = ["documents"]`. Les changements de rôle et les retraits de
   `ProjectMembershipInline` passent par `change_member_role()` / `remove_member()` (dans
@@ -564,12 +568,9 @@ Les points n° 1 (`ProjectMembership.user` en `CASCADE`) et n° 2 (`budget_limit
 relevés à la revue du ticket 009, ont été tranchés le 2026-12-12 et seront appliqués par le
 ticket 011 : voir le journal (section 11) et la section 8.1.
 
-3. **Responsable d'une tâche qui quitte le projet** (relevé à la relecture du ticket 011,
-   2026-12-12) : `remove_member` ne touche pas aux tâches, et `Task.assignee` désigne alors
-   un non-membre ; `Task.clean()` refusera ensuite tout enregistrement de la tâche tant que le
-   responsable n'est pas changé. Pistes : vider `assignee` des tâches du projet dans
-   `remove_member` (même `atomic()`), ou refuser le retrait tant que des tâches lui sont
-   assignées. **À trancher avant le ticket 016** (admin des tâches).
+Le point n° 3 (responsable d'une tâche qui quitte le projet), relevé à la relecture du ticket
+011, a été tranché le 2026-12-12 et sera appliqué par le ticket 015 : voir le journal
+(section 11) et la section 8.1 (`ProjectMembership`).
 
 ---
 
@@ -617,3 +618,5 @@ ticket 011 : voir le journal (section 11) et la section 8.1.
 | 2026-12-12 | Sections 8.1, 8.2 et 8.3 : **remplissage de `project` (depuis `task`) et de `name` (depuis `inventory_item`) déplacé du modèle vers le service `create_supply()`**, seul chemin de création ; `SupplyItemAdmin` l'appelle à l'ajout | Dans `clean()`, le remplissage arriverait après le refus du champ obligatoire vide par `full_clean()` ; dans l'admin, le formulaire refuse ce champ avant même le modèle ; `objects.create()` ne valide rien. Motif déjà suivi par `create_item` et `create_project` |
 | 2026-12-12 | Section 8.2 : **`grand_total`** = somme de toutes les lignes, **`budget_remaining`** = `budget_limit - grand_total`, négatif en cas de dépassement, **`is_over_budget`** strict ; `None` sans budget | Définitions laissées implicites, relevées à la relecture du brouillon du ticket 013 ; un reste négatif dit de combien le budget est dépassé |
 | 2026-12-12 | Sections 8.2 et 8.3 : **`TAKEN_FROM_STOCK` réservé à `consume_supply_from_inventory()`** (option B) : `create_supply()` le refuse (`TAKEN_FROM_STOCK_RESERVED_MESSAGE`, ticket 014), le formulaire d'admin ne le propose pas et le verrouille une fois atteint, les actions « Marquer comme… » ignorent ces lignes (ticket 017) ; article inactif prélevable | Relevé à la revue du ticket 013 : posé à la main, le statut laisserait le stock inchangé et ferait refuser le prélèvement ; le retirer à la main laisserait un stock baissé sans fourniture prélevée. Un stock non suivi se note en `RECEIVED` à `0.00` (même total) |
+| 2026-12-12 | Point ouvert n° 3 tranché (piste A) : **`remove_member()` vide `assignee` des tâches du projet confiées au membre retiré**, dans le même `atomic()` (section 8.1), appliqué par le ticket 015 ; section 10 : point remplacé par un renvoi au journal. Texte supprimé de la section 10 : « `remove_member` ne touche pas aux tâches, et `Task.assignee` désigne alors un non-membre ; `Task.clean()` refusera ensuite tout enregistrement de la tâche tant que le responsable n'est pas changé. Pistes : vider `assignee` des tâches du projet dans `remove_member` (même `atomic()`), ou refuser le retrait tant que des tâches lui sont assignées. À trancher avant le ticket 016 » | Décision avancée du ticket 016 au ticket 015 à la revue du ticket 014 : l'inline des adhésions (015) rend `remove_member` accessible depuis l'interface. `assignee` est déjà facultatif (`SET_NULL`) : une tâche sans responsable reste valide et visible, alors qu'un refus de retrait obligerait à réaffecter chaque tâche d'abord, une gêne pour un foyer de deux personnes |
+| 2026-12-12 | Section 8.3 : colonne **« tâches ouvertes »** de `ProjectAdmin` (statut autre que `DONE`) au ticket 015, colonne **« budget fournitures »** au ticket 017 | Revue du brouillon du ticket 015 : le compte se fait par une annotation (nombre de requêtes constant) ; les totaux de fournitures, calculés en Python par `project_supply_totals`, coûteraient une requête par projet et seront regroupés avec l'admin des fournitures |

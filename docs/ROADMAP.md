@@ -58,11 +58,13 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 - [x] **014 — `projects-inventory-bridge`** (A) : `consume_supply_from_inventory()` par
   `adjust_stock()`, atomique.
 - [ ] **015 — `projects-admin-core`** (A) : `ProjectCategoryAdmin`, `LinkTypeAdmin`, `ProjectAdmin` et ses membres,
-  cloisonnés par permission ; groupe « Projets & Chantiers » du menu latéral.
+  cloisonnés par permission ; groupe « Projets & Chantiers » du menu latéral ; `remove_member()`
+  vide le responsable des tâches du membre retiré (point ouvert n° 3 tranché le 2026-12-12).
 - [ ] **016 — `projects-admin-tasks`** (A) : `TaskAdmin` et actions de statut, `SessionLogAdmin`,
   `ProjectDecisionAdmin`, `ExternalLinkAdmin` (et liens en ligne sur le projet), cloisonnés.
 - [ ] **017 — `projects-admin-supplies`** (A) : `SupplyItemAdmin`, stock disponible, actions
-  « Prélever dans l'inventaire », « Commandé », « Reçu ».
+  « Prélever dans l'inventaire », « Commandé », « Reçu » ; colonne « budget fournitures » de
+  `ProjectAdmin`.
 - [ ] **018 — `projects-dashboard-data`** (A) : `get_projects_dashboard_context()` (quatre blocs),
   limité aux projets accessibles, sans gabarit.
 - [ ] **019 — `projects-dashboard-tab`** (I) : onglet Projets du tableau de bord et filtres
