@@ -404,9 +404,20 @@ au stock `inventory` et ressources documentaires via `documents`.
   * `VIEWER` : lecture seule sur le projet et tous ses objets rattachés.
   * Non-membre : aucun accès (ni lecture, ni écriture, ni visibilité dans les listes
     déroulantes).
-  * Fonctions centrales : `get_accessible_projects(user)`, `get_editable_projects(user)`,
-    `can_edit_project(user, project)`, `can_manage_members(user, project)`, appliquées dans
-    `get_queryset()`, `formfield_for_foreignkey()` et `has_*_permission()`.
+  * Fonctions centrales : `get_role(user, project)`, `get_accessible_projects(user)`,
+    `get_editable_projects(user)`, `can_view_project(user, project)`,
+    `can_edit_project(user, project)`, `can_manage_members(user, project)`,
+    `can_delete_project(user, project)`, appliquées dans `get_queryset()`,
+    `formfield_for_foreignkey()` et `has_*_permission()`. Ordre des contrôles : utilisateur
+    inactif (ou anonyme) → aucun accès ; superuser → accès complet ; sinon rôle lu en base à
+    chaque appel.
+  * **Permissions Django et rôles se combinent (ET)** (décidé le 2026-12-12) : la permission
+    Django du modèle (`projects.view_project`, `change_project`…) ouvre le **module** (menu,
+    listes) ; le rôle décide **quels projets** et quelles actions. `permissions.py` ne lit que
+    les rôles (ni permission Django, ni `is_staff`, contrôlé par `admin_view`) ; l'admin
+    combine les deux, par exemple `has_change_permission(request, obj)` = permission
+    `change_project` **et** `can_edit_project`. Un staff titulaire de `view_project` sans
+    adhésion voit une liste vide.
 * **Fournitures, budget & pont inventaire (`supplies.py`)** :
   * `effective_unit_price` = `actual_unit_price` sinon `estimated_unit_price` sinon
     `Decimal("0.00")`.
@@ -430,7 +441,10 @@ au stock `inventory` et ressources documentaires via `documents`.
 * **`ProjectAdmin`** : colonnes nom, catégorie, statut (badge), `next_action`, tâches
   ouvertes, budget fournitures (`grand_total / budget_limit`) ; inlines
   `ProjectMembershipInline` (éditable par `OWNER` uniquement) et `ExternalLinkInline` ;
-  `autocomplete_fields = ["documents"]`.
+  `autocomplete_fields = ["documents"]`. Les changements de rôle et les retraits de
+  `ProjectMembershipInline` passent par `change_member_role()` / `remove_member()` (dans
+  `save_formset()`) : un enregistrement direct du formset contournerait la protection du
+  dernier `OWNER`, qui ne vit que dans les services (décidé le 2026-12-12).
 * **`TaskAdmin`** : filtres (`project`, `status`, `duration_bucket`, `energy_level`,
   `priority`, `assignee`) ; actions en masse **« Marquer comme terminée »**, **« Passer en En
   cours »**, **« Passer en En attente »** ; `autocomplete_fields = ["documents"]`.
@@ -500,11 +514,21 @@ au stock `inventory` et ressources documentaires via `documents`.
 
 ---
 
-## 10. Points ouverts (à trancher avant ou pendant le développement de `documents`)
+## 10. Points ouverts
 
-Aucun point ouvert. Les quatre points relevés à l'import (liaison `Transaction.documents`,
-`svg`, validateur de période partagé, fichiers orphelins) ont été tranchés le 2026-12-08 :
-voir le journal (section 11) et celui de `docs/SPEC.md`.
+Les quatre points relevés à l'import (liaison `Transaction.documents`, `svg`, validateur de
+période partagé, fichiers orphelins) ont été tranchés le 2026-12-08 : voir le journal
+(section 11) et celui de `docs/SPEC.md`.
+
+Relevés à la revue du ticket 009 (2026-12-12), **à trancher au ticket 011** (qui ajoute déjà
+une migration à `projects`) :
+
+1. **`ProjectMembership.user` en `CASCADE`** (section 8.1) : supprimer un utilisateur qui
+   est le dernier `OWNER` d'un projet laisse ce projet sans propriétaire, hors du contrôle des
+   services. Piste : `PROTECT`, comme `HouseholdMember.user` ; dans un foyer de deux
+   personnes, on désactive un compte plutôt que de le supprimer.
+2. **`Project.budget_limit` accepte une valeur négative** (section 8.1). Piste :
+   `MinValueValidator(0)` et contrainte `CHECK`, comme les quantités d'`inventory`.
 
 ---
 
@@ -538,3 +562,6 @@ voir le journal (section 11) et celui de `docs/SPEC.md`.
 | 2026-12-11 | Section 7.3 : liens « Stock bas » du tableau de bord limités aux lignes de la répartition et à la carte d'un inventaire choisi | `LowStockFilter` de l'admin compte aussi les articles inactifs et ceux des inventaires inactifs, et l'admin refuse un paramètre d'URL sans filtre : avec « Tous », la liste ouverte contredirait le chiffre de la carte |
 | 2026-12-11 | Section 9 : phrase « Pas d'onglet tant que `budget` est la seule partie » remplacée (onglets en place, ticket 007) ; section 7.3 : pas de lien « Stock bas » sur un nombre nul | La phrase était devenue fausse ; un lien vers une liste vide n'apporte rien |
 | 2026-12-11 | Ticket 008 : recette de `inventory` clôturée **sans essai dans le navigateur** ; scénario écrit dans `docs/RECETTE_INVENTORY.md`, à dérouler au déploiement sur le home lab | Instance jetable construite et contrôlée, mais inaccessible depuis le poste de l'auteur (tunnel SSH) ; tests automatisés verts et classes CSS du tableau de bord vérifiées ; décision de l'auteur |
+| 2026-12-12 | Section 8.2 : **permissions Django et rôles combinés (ET)** ; `permissions.py` ne lit que les rôles (ni permission Django, ni `is_staff`) ; fonctions **`get_role`, `can_view_project` et `can_delete_project` ajoutées** ; ordre inactif → superuser → rôle | Comportement déjà suivi par `budget` et `inventory` (menu et tableaux de bord filtrés par permission Django) et naturel pour l'admin ; un non-membre n'a aucun accès même avec `view_project` ; `has_view_permission(obj)` et la suppression (réservée à l'`OWNER`) ont chacune leur fonction, sans dépendre d'une coïncidence avec `can_manage_members` |
+| 2026-12-12 | Section 8.3 : retraits et changements de rôle de `ProjectMembershipInline` par les services | La protection du dernier `OWNER` ne vit que dans `services/projects.py` (ticket 009) |
+| 2026-12-12 | Section 10 : titre « (à trancher avant ou pendant le développement de `documents`) » retiré, phrase « Aucun point ouvert » remplacée par deux points ouverts (`ProjectMembership.user` en `CASCADE`, `budget_limit` négatif), à trancher au ticket 011 | Relevés à la revue du ticket 009 ; ils changent des modèles, hors du ticket 010 |

@@ -383,6 +383,10 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - **Worktree Git sans `.env`** (ignoré, donc absent) : `manage.py` et les tests y échouent sur
   `ImproperlyConfigured: Set the SECRET_KEY` ; fournir `SECRET_KEY` par l'environnement. Un
   worktree ne contient aussi que ce qui est **committé** (`CLAUDE.md`, `docs/`, `tasks/`).
+- **Fusion d'un ticket autonome** : `git merge --ff-only agent/<ticket>` **avant** de committer
+  l'archivage du ticket (`tasks/queue/` → `tasks/done/`) ; dans l'ordre inverse, `master` et la
+  branche divergent et l'avance rapide est refusée (« Pas possible d'avancer rapidement ») ;
+  remède : `git rebase master agent/<ticket>`, `git checkout master`, puis la fusion.
 - **`migrate` est bloqué par le filtre de permissions** de Claude Code : l'auteur le tape avec
   `! poetry run python manage.py migrate`.
 - **`createsuperuser` est interactif** : Claude ne peut pas le lancer ; l'auteur le tape
