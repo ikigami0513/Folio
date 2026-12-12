@@ -1,4 +1,5 @@
 """Models of the projects core: defaults, labels, constraints, deletion rules."""
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -141,15 +142,30 @@ class LabelTests(SimpleTestCase):
 
 
 class DependencyGraphTests(SimpleTestCase):
-    """``projects`` never imports ``budget`` nor ``inventory`` at this stage."""
+    """``projects`` never imports ``budget`` nor ``inventory`` at this stage.
+
+    Only real import statements count (start of a line), so a docstring such as
+    "copied from inventory_item.name" does not trip the guard. Ticket 014 will
+    remove ``inventory`` from the pattern.
+    """
+
+    FORBIDDEN_IMPORT = re.compile(r"^\s*(from|import)\s+(budget|inventory)\b", re.MULTILINE)
 
     def test_no_forbidden_import(self) -> None:
         app_dir = Path(settings.BASE_DIR) / "projects"
-        forbidden = ("import budget", "from budget", "import inventory", "from inventory")
         for path in app_dir.rglob("*.py"):
-            if path.resolve() == Path(__file__).resolve():
-                continue  # This file names the forbidden statements.
             source = path.read_text(encoding="utf-8")
-            for statement in forbidden:
-                with self.subTest(path=str(path), statement=statement):
-                    self.assertNotIn(statement, source)
+            with self.subTest(path=str(path)):
+                self.assertIsNone(self.FORBIDDEN_IMPORT.search(source))
+
+    def test_pattern_ignores_mentions_but_catches_imports(self) -> None:
+        mention = '"""Name copied from inventory_item.name, see the budget app."""\n'
+        self.assertIsNone(self.FORBIDDEN_IMPORT.search(mention))
+        for statement in (
+            "from budget.models import Transaction",
+            "    import inventory",
+            "from inventory.services.stock import adjust_stock",
+        ):
+            with self.subTest(statement=statement):
+                self.assertIsNotNone(self.FORBIDDEN_IMPORT.search(mention + statement))
+        self.assertIsNone(self.FORBIDDEN_IMPORT.search("import inventory_tools\n"))

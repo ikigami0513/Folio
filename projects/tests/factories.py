@@ -5,9 +5,12 @@ from django.contrib.auth.models import AbstractUser
 from projects.models import Project, ProjectCategory, ProjectMembership, ProjectRole
 
 
-def make_user(username: str = "alice") -> AbstractUser:
-    """Return the fictitious user with this username, created on first use."""
-    return get_user_model().objects.get_or_create(username=username)[0]
+def make_user(username: str = "alice", **fields: object) -> AbstractUser:
+    """Return the fictitious user with this username, created on first use.
+
+    ``fields`` (``is_active``, ``is_superuser``...) only apply at creation.
+    """
+    return get_user_model().objects.get_or_create(username=username, defaults=fields)[0]
 
 
 def make_category(name: str = "Homelab") -> ProjectCategory:

@@ -45,7 +45,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 
 - [x] **009 — `projects-core-models`** (A) : app `projects` ; `ProjectCategory`, `Project`,
   `ProjectMembership` ; créateur ajouté en `OWNER`, dernier `OWNER` protégé ; migration.
-- [ ] **010 — `projects-permissions`** (A) : `permissions.py` et matrice complète
+- [x] **010 — `projects-permissions`** (A) : `permissions.py` et matrice complète
   `OWNER` / `EDITOR` / `VIEWER` / non-membre, testée. Passé de I à A le 2026-12-12 : la
   combinaison permissions Django / rôles est tranchée (`docs/ARCHITECTURE_MASTER.md` 8.2).
 - [ ] **011 — `projects-tasks`** (A) : modèle `Task` (membre assigné, `completed_at` automatique) ;
