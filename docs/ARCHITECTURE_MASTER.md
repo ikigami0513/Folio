@@ -365,14 +365,16 @@ au stock `inventory` et ressources documentaires via `documents`.
 * **`SessionLog`** : `project` (`ForeignKey(Project)`, CASCADE,
   related_name=`"session_logs"`), `author` (`ForeignKey(User)`, PROTECT), `date`
   (`DateField`, default=`timezone.localdate`), `duration_minutes`
-  (`PositiveSmallIntegerField`, null=`True`, blank=`True`), `summary` (`TextField`),
+  (`PositiveSmallIntegerField`, null=`True`, blank=`True`, `>= 1` par `MinValueValidator(1)`
+  et contrainte `CHECK` ; vide = durée non notée, `0` refusé), `summary` (`TextField`),
   `next_step` (`CharField(max_length=255)`, blank=`True` — met à jour `project.next_action`
-  à la création s'il est renseigné), `created_at`.
+  à la création s'il est renseigné), `created_at`. Tri par défaut `["-date", "-pk"]` (du plus
+  récent au plus ancien).
 * **`ProjectDecision`** : `project` (`ForeignKey(Project)`, CASCADE,
   related_name=`"decisions"`), `author` (`ForeignKey(User)`, PROTECT), `title`
   (`CharField(max_length=200)`), `status` (`PROPOSED`, `ACCEPTED`, `SUPERSEDED`,
   default=`ACCEPTED`), `context` (`TextField`, blank=`True`), `decision` (`TextField`),
-  `created_at`, `updated_at`.
+  `created_at`, `updated_at`. Tri par défaut `["pk"]`.
 * **`SupplyItem`** : `project` (`ForeignKey(Project)`, CASCADE, related_name=`"supplies"`),
   `task` (`ForeignKey(Task)`, null=`True`, blank=`True`, SET_NULL,
   related_name=`"supplies"`), `inventory_item` (`ForeignKey("inventory.InventoryItem")`,
@@ -392,8 +394,8 @@ au stock `inventory` et ressources documentaires via `documents`.
   SET_NULL, related_name=`"external_links"`), `title` (`CharField(max_length=200)`), `url`
   (`URLField(max_length=500)`), `link_type` (`REPO`, `ISSUE_PR`, `DOC`, `SUPPLIER`,
   `TUTORIAL`, `OTHER`, default=`OTHER`), `notes`, `created_by` (`ForeignKey(User)`,
-  PROTECT), `created_at`. **Validation `clean()`** : si `task` est renseignée,
-  `task.project == project`.
+  PROTECT), `created_at`. Tri par défaut `["pk"]`. **Validation `clean()`** : si `task` est
+  renseignée, `task.project == project`.
 
 *(`ForeignKey(User)` désigne partout `settings.AUTH_USER_MODEL`, voir `CLAUDE.md`.)*
 
@@ -437,8 +439,9 @@ au stock `inventory` et ressources documentaires via `documents`.
     delta=-quantity, reason="PROJECT_USE", performed_by=user, reference_note=f"Projet :
     {project.name}")`, passe `status = TAKEN_FROM_STOCK` et sauvegarde (laisse remonter
     `InsufficientStockError`).
-* **Journaux (`sessions.py`)** : `log_session(...)` crée le `SessionLog` et met à jour
-  `project.next_action` si `next_step` non vide dans `transaction.atomic()`.
+* **Journaux (`sessions.py`)** : `log_session(*, project, author, summary, next_step="",
+  **fields)` crée le `SessionLog` et met à jour `project.next_action` si `next_step` non vide
+  dans `transaction.atomic()`.
 * **Dashboard (`dashboard.py`)** : `get_projects_dashboard_context(request)` filtré sur
   `get_accessible_projects(request.user)`.
 
@@ -575,3 +578,5 @@ ticket 011 : voir le journal (section 11) et la section 8.1.
 | 2026-12-12 | Point ouvert n° 2 tranché : **`Project.budget_limit >= 0`** par `MinValueValidator(0)` et contrainte `CHECK` (`NULL` = pas de budget, `0` accepté), un seul message (section 8.1), ticket 011 | Même règle que les quantités d'`inventory` ; un budget négatif n'a pas de sens et fausserait `budget_remaining` / `is_over_budget` (ticket 013) |
 | 2026-12-12 | Section 8.1 : noms des membres de `duration_bucket` (`MIN_15`…), `priority` et `energy_level` en classes de choix distinctes, tri par défaut de `Task` `["pk"]`, `completed_at` géré dans `save()` (jamais `QuerySet.update()`) | Relecture du brouillon du ticket 011 : `15M` n'est pas un identifiant Python ; libellés français différents (« Basse » / « Faible ») ; les vues des tickets 016 et 018 trient elles-mêmes ; un `update()` n'appelle pas `save()` |
 | 2026-12-12 | Section 10 : points n° 1 et 2 remplacés par un renvoi au journal ; **point n° 3 ajouté** (responsable d'une tâche retiré du projet), à trancher avant le ticket 016 | Points tranchés ; le n° 3 apparaît avec `Task.assignee` et touche `remove_member` |
+| 2026-12-12 | Section 8.1 : tri par défaut de `SessionLog` `["-date", "-pk"]`, de `ProjectDecision` et `ExternalLink` `["pk"]` ; section 8.2 : signature de `log_session` avec `next_step=""` nommé | Relecture du brouillon du ticket 012 : un journal se lit du plus récent au plus ancien (« dernière session » du tableau de bord, ticket 018), les autres vues trient elles-mêmes comme pour `Task` ; le comportement du service dépend de `next_step`, facultatif, qui doit se lire dans la signature |
+| 2026-12-12 | Section 8.1 : **`SessionLog.duration_minutes >= 1`** par `MinValueValidator(1)` et contrainte `CHECK` (`NULL` = durée non notée, `0` refusé), un seul message | Une séance journalisée est passée et a toujours une durée ; `0` doublerait le sens de `NULL` et passerait inaperçu dans une somme du temps passé |
