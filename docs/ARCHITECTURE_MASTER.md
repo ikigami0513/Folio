@@ -535,7 +535,8 @@ au stock `inventory` et ressources documentaires via `documents`.
   `UNFOLD["SIDEBAR"]["navigation"]`) : groupes 1, 2, 3 et 6 ; *Finances* liste aussi la page
   « Nouveau virement interne ». Chaque entrée n'est montrée qu'aux utilisateurs qui peuvent
   ouvrir sa page. Groupe 4 en place depuis le 2026-12-11 : Articles, Inventaires, Catégories
-  d'articles. Le groupe 5 s'ajoutera avec son app.
+  d'articles. Groupe 5 en place depuis le 2026-12-12 (ticket 015) : Projets, Catégories de
+  projets, Types de liens.
 * **Dashboard modulaire (`UNFOLD["DASHBOARD_CALLBACK"]`)** : assemble
   `get_budget_dashboard_context(request)`, puis à terme
   `get_inventory_dashboard_context(request)` et `get_projects_dashboard_context(request)`
@@ -569,7 +570,7 @@ relevés à la revue du ticket 009, ont été tranchés le 2026-12-12 et seront 
 ticket 011 : voir le journal (section 11) et la section 8.1.
 
 Le point n° 3 (responsable d'une tâche qui quitte le projet), relevé à la relecture du ticket
-011, a été tranché le 2026-12-12 et sera appliqué par le ticket 015 : voir le journal
+011, a été tranché le 2026-12-12 et appliqué par le ticket 015 : voir le journal
 (section 11) et la section 8.1 (`ProjectMembership`).
 
 ---
