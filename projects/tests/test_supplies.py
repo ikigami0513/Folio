@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
-from inventory.models import InventoryItem, MovementReason, StockMovement
+from inventory.models import MovementReason, StockMovement
 from inventory.services.stock import InsufficientStockError
 from projects.models import (
     QUANTITY_NOT_POSITIVE_MESSAGE,
@@ -352,7 +352,9 @@ class ConsumeSupplyFromInventoryTests(TestCase):
         self.assertEqual(str(self.item.quantity), "6.00")
 
     def test_inactive_item_withdrawn(self) -> None:
-        InventoryItem.objects.filter(pk=self.item.pk).update(is_active=False)
+        self.item = make_inventory_item(
+            "Vis inactive fictive", quantity=Decimal("10.00"), is_active=False
+        )
         supply = self.supply()
         consume_supply_from_inventory(supply.pk, self.user)
         self.item.refresh_from_db()
