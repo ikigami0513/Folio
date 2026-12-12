@@ -304,6 +304,12 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
     python3 scripts/run_queue.py --max-turns 100 --timeout 1800
   ```
   Service utilisateur transitoire : survit à la fermeture du terminal, `--collect` l'efface à la fin même en échec (le nom `folio-queue` redevient libre). Il reçoit l'environnement du gestionnaire `systemd --user` (`systemctl --user show-environment`), pas celui du shell, d'où `PATH` (`.venv/bin`, `claude` dans `~/.local/bin`) et `VIRTUAL_ENV` explicites ; une `ANTHROPIC_API_KEY` exportée dans le shell n'y passe pas (`run_queue.py` la refuse de toute façon). `PYTHONUNBUFFERED` : journal en direct. `systemd-inhibit` bloque la mise en veille pendant l'exécution. Suivi : `journalctl --user -u folio-queue -f` ; état : `systemctl --user status folio-queue` ; arrêt : `systemctl --user stop folio-queue`. Aucune espace après un `\` de fin de ligne, sinon la commande est coupée. Limites : tickets 002 à 006 entre 21 et 69 tours, moins de 5 minutes d'agent ; 100 tours laissent de la marge à un ticket de gabarits, 1800 s ne coupent qu'un agent bloqué.
+- Revue d'une branche d'agent sans worktree ni changement dans le dépôt (vérifié le 2026-12-12) : exporter la branche par
+  `git archive agent/<ticket> | tar -x -C <dossier temporaire>`, puis y lancer `manage.py check`,
+  `makemigrations --check --dry-run` et `-m pytest -q` avec le Python de `.venv/` du dépôt
+  (chemin absolu) et `SECRET_KEY=review-only` ; `manage.py sqlmigrate <app> <numéro>` montre le
+  SQL d'une migration (contraintes `CHECK`, reconstruction de table sous SQLite). Refus de
+  permission de l'agent : clé `permission_denials` de `tasks/logs/<ticket>_<date>_claude.json`.
 - Lecture d'un `PRAGMA` sur la vraie base (pas de CLI `sqlite3`) :
   `poetry run python manage.py shell -c "from django.db import connection
   with connection.cursor() as c: c.execute('PRAGMA journal_mode'); print(c.fetchone())"`.
