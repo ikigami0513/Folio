@@ -55,7 +55,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   `log_session()` met à jour `next_action`.
 - [x] **013 — `projects-supplies`** (A) : modèle `SupplyItem`, création par `create_supply()`,
   prix et totaux par projet, dépassement de budget.
-- [ ] **014 — `projects-inventory-bridge`** (A) : `consume_supply_from_inventory()` par
+- [x] **014 — `projects-inventory-bridge`** (A) : `consume_supply_from_inventory()` par
   `adjust_stock()`, atomique.
 - [ ] **015 — `projects-admin-core`** (A) : `ProjectCategoryAdmin`, `LinkTypeAdmin`, `ProjectAdmin` et ses membres,
   cloisonnés par permission ; groupe « Projets & Chantiers » du menu latéral.

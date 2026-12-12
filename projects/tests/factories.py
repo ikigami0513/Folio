@@ -1,9 +1,13 @@
 """Factories of fictitious data for the projects tests (never real data)."""
-from django.apps import apps
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser
-from django.db import models
 
+from inventory.models import InventoryItem
+from inventory.services.stock import create_item
+from inventory.tests.factories import make_category as make_inventory_category
+from inventory.tests.factories import make_inventory
 from projects.models import (
     LinkType,
     Project,
@@ -63,18 +67,19 @@ def make_supply(project: Project, **overrides: object) -> SupplyItem:
     return SupplyItem.objects.create(project=project, **fields)
 
 
-def make_inventory_item(name: str = "Vis fictive") -> models.Model:
-    """Insert a fictitious inventory item, its inventory and category included.
+def make_inventory_item(
+    name: str = "Vis fictive", quantity: Decimal = Decimal("0.00"), **fields: object
+) -> InventoryItem:
+    """Create a fictitious inventory item through ``create_item()``.
 
-    Models are looked up by ``apps.get_model()``: ``projects`` imports nothing
-    from ``inventory`` before ticket 014 (guard of ``test_models.py``).
+    The service records the opening stock as an ``INITIAL`` movement, so the
+    item's movements always add up to its quantity, as in real use.
     """
-    inventory = apps.get_model("inventory", "Inventory").objects.get_or_create(
-        slug="atelier-fictif", defaults={"name": "Atelier fictif"}
-    )[0]
-    category = apps.get_model("inventory", "ItemCategory").objects.get_or_create(
-        slug="visserie-fictive", defaults={"name": "Visserie fictive"}
-    )[0]
-    return apps.get_model("inventory", "InventoryItem").objects.create(
-        name=name, inventory=inventory, category=category, bin_code="A-1-1"
+    return create_item(
+        name=name,
+        quantity=quantity,
+        inventory=make_inventory(name="Atelier fictif", slug="atelier-fictif"),
+        category=make_inventory_category(name="Visserie fictive", slug="visserie-fictive"),
+        bin_code="A-1-1",
+        **fields,
     )

@@ -1,4 +1,4 @@
-"""Project supplies: creation, line prices and totals against the project budget.
+"""Project supplies: creation, stock withdrawal, line prices and budget totals.
 
 No access control here, as in ``projects.py``: the admin checks rights (ticket
 017) before calling. Errors are ``ValidationError`` with French messages.
@@ -9,12 +9,23 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from inventory.models import MovementReason
+from inventory.services.stock import adjust_stock
 from projects.models import Project, SupplyItem, SupplyStatus
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
+
+SUPPLY_NOT_FOUND_MESSAGE = "Cette fourniture n'existe pas ou plus."
+SUPPLY_WITHOUT_ITEM_MESSAGE = "Cette fourniture n'est reliée à aucun article de l'inventaire."
+SUPPLY_ALREADY_TAKEN_MESSAGE = "Cette fourniture a déjà été prise dans le stock."
+TAKEN_FROM_STOCK_RESERVED_MESSAGE = (
+    "Le statut « Pris dans le stock » est posé par le prélèvement dans l'inventaire."
+)
 
 
 def create_supply(**fields: Any) -> SupplyItem:
@@ -26,7 +37,12 @@ def create_supply(**fields: Any) -> SupplyItem:
     from ``task`` when absent or ``None``; ``name`` from ``inventory_item.name``
     when absent or empty (the admin form sends ``""``). A given value is never
     replaced: a project that contradicts the task is refused by ``clean()``.
+
+    ``TAKEN_FROM_STOCK`` is refused: only ``consume_supply_from_inventory()``
+    sets it, together with the stock movement it stands for.
     """
+    if fields.get("status") == SupplyStatus.TAKEN_FROM_STOCK:
+        raise ValidationError({"status": TAKEN_FROM_STOCK_RESERVED_MESSAGE})
     with transaction.atomic():
         task = fields.get("task")
         if fields.get("project") is None and task is not None:
@@ -37,6 +53,40 @@ def create_supply(**fields: Any) -> SupplyItem:
         supply = SupplyItem(**fields)
         supply.full_clean()
         supply.save()
+    return supply
+
+
+def consume_supply_from_inventory(
+    supply_item_id: int, user: AbstractUser | None
+) -> SupplyItem:
+    """Take the supply's quantity out of its inventory item's stock.
+
+    Takes an identifier, as ``adjust_stock()``: the supply is read back inside
+    the transaction, so a stale instance (already withdrawn meanwhile) cannot
+    withdraw twice. The stock changes only through ``adjust_stock()``, never
+    written here. Any error (``InsufficientStockError`` included, raised as is)
+    rolls back both the movement and the status. No access control; an
+    inactive item is withdrawn as any other (the stock physically exists).
+    """
+    with transaction.atomic():
+        try:
+            supply = SupplyItem.objects.select_related("project").get(pk=supply_item_id)
+        except SupplyItem.DoesNotExist as error:
+            raise ValidationError(SUPPLY_NOT_FOUND_MESSAGE) from error
+        if supply.inventory_item_id is None:
+            raise ValidationError(SUPPLY_WITHOUT_ITEM_MESSAGE)
+        if supply.status == SupplyStatus.TAKEN_FROM_STOCK:
+            raise ValidationError(SUPPLY_ALREADY_TAKEN_MESSAGE)
+        adjust_stock(
+            item_id=supply.inventory_item_id,
+            delta=-supply.quantity,
+            reason=MovementReason.PROJECT_USE,
+            performed_by=user,
+            reference_note=f"Projet : {supply.project.name}",
+        )
+        supply.status = SupplyStatus.TAKEN_FROM_STOCK
+        # auto_now only writes "updated_at" if it is listed here.
+        supply.save(update_fields=["status", "updated_at"])
     return supply
 
 

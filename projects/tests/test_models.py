@@ -184,14 +184,15 @@ class LabelTests(SimpleTestCase):
 
 
 class DependencyGraphTests(SimpleTestCase):
-    """``projects`` never imports ``budget`` nor ``inventory`` at this stage.
+    """``projects`` never imports ``budget`` (same level as ``inventory``).
 
-    Only real import statements count (start of a line), so a docstring such as
-    "copied from inventory_item.name" does not trip the guard. Ticket 014 will
-    remove ``inventory`` from the pattern.
+    ``inventory`` is allowed since ticket 014: ``projects`` sits above it in the
+    graph and calls its ``services/``. Only real import statements count (start
+    of a line), so a docstring such as "see the budget app" does not trip the
+    guard.
     """
 
-    FORBIDDEN_IMPORT = re.compile(r"^\s*(from|import)\s+(budget|inventory)\b", re.MULTILINE)
+    FORBIDDEN_IMPORT = re.compile(r"^\s*(from|import)\s+budget\b", re.MULTILINE)
 
     def test_no_forbidden_import(self) -> None:
         app_dir = Path(settings.BASE_DIR) / "projects"
@@ -205,9 +206,15 @@ class DependencyGraphTests(SimpleTestCase):
         self.assertIsNone(self.FORBIDDEN_IMPORT.search(mention))
         for statement in (
             "from budget.models import Transaction",
-            "    import inventory",
-            "from inventory.services.stock import adjust_stock",
+            "    import budget",
+            "from budget.services.balances import current_balance",
         ):
             with self.subTest(statement=statement):
                 self.assertIsNotNone(self.FORBIDDEN_IMPORT.search(mention + statement))
-        self.assertIsNone(self.FORBIDDEN_IMPORT.search("import inventory_tools\n"))
+        for allowed in (
+            "import budget_tools\n",
+            "from inventory.services.stock import adjust_stock\n",
+            "import inventory\n",
+        ):
+            with self.subTest(allowed=allowed):
+                self.assertIsNone(self.FORBIDDEN_IMPORT.search(allowed))

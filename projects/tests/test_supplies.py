@@ -1,10 +1,12 @@
-"""Supplies: ``SupplyItem`` model, ``create_supply()``, line prices and totals."""
+"""Supplies: model, ``create_supply()``, stock withdrawal, line prices and totals."""
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
+from inventory.models import InventoryItem, MovementReason, StockMovement
+from inventory.services.stock import InsufficientStockError
 from projects.models import (
     QUANTITY_NOT_POSITIVE_MESSAGE,
     TASK_OTHER_PROJECT_MESSAGE,
@@ -13,7 +15,12 @@ from projects.models import (
     SupplyStatus,
 )
 from projects.services.supplies import (
+    SUPPLY_ALREADY_TAKEN_MESSAGE,
+    SUPPLY_NOT_FOUND_MESSAGE,
+    SUPPLY_WITHOUT_ITEM_MESSAGE,
+    TAKEN_FROM_STOCK_RESERVED_MESSAGE,
     SupplyTotals,
+    consume_supply_from_inventory,
     create_supply,
     effective_unit_price,
     line_total,
@@ -24,6 +31,7 @@ from projects.tests.factories import (
     make_project,
     make_supply,
     make_task,
+    make_user,
 )
 
 
@@ -214,6 +222,149 @@ class CreateSupplyTests(TestCase):
                 with self.assertRaises(ValidationError):
                     create_supply(**fields)
                 self.assertFalse(SupplyItem.objects.exists())
+
+    def test_taken_from_stock_status_refused(self) -> None:
+        with self.assertRaises(ValidationError) as caught:
+            create_supply(
+                project=self.project,
+                name="Câble fictif",
+                status=SupplyStatus.TAKEN_FROM_STOCK,
+            )
+        self.assertEqual(
+            caught.exception.message_dict["status"], [TAKEN_FROM_STOCK_RESERVED_MESSAGE]
+        )
+        self.assertFalse(SupplyItem.objects.exists())
+
+    def test_other_statuses_accepted(self) -> None:
+        for status in (SupplyStatus.TO_BUY, SupplyStatus.ORDERED, SupplyStatus.RECEIVED):
+            with self.subTest(status=status):
+                supply = create_supply(project=self.project, name="Câble fictif", status=status)
+                supply.refresh_from_db()
+                self.assertEqual(supply.status, status)
+
+
+class ConsumeSupplyFromInventoryTests(TestCase):
+    def setUp(self) -> None:
+        self.user = make_user()
+        self.project = make_project(name="Serveur fictif")
+        self.item = make_inventory_item(quantity=Decimal("10.00"))
+
+    def supply(self, **overrides: object) -> SupplyItem:
+        fields: dict[str, object] = {
+            "inventory_item": self.item,
+            "quantity": Decimal("3.00"),
+        }
+        fields.update(overrides)
+        return make_supply(self.project, **fields)
+
+    def project_movements(self) -> list[StockMovement]:
+        return list(StockMovement.objects.filter(reason=MovementReason.PROJECT_USE))
+
+    def assertNothingWritten(self, supply: SupplyItem, status: str) -> None:
+        self.item.refresh_from_db()
+        self.assertEqual(str(self.item.quantity), "10.00")
+        self.assertEqual(self.project_movements(), [])
+        supply.refresh_from_db()
+        self.assertEqual(supply.status, status)
+
+    def test_withdraws_stock_and_marks_supply(self) -> None:
+        supply = self.supply()
+        returned = consume_supply_from_inventory(supply.pk, self.user)
+        self.item.refresh_from_db()
+        self.assertEqual(str(self.item.quantity), "7.00")
+        [movement] = self.project_movements()
+        self.assertEqual(movement.item, self.item)
+        self.assertEqual(str(movement.delta), "-3.00")
+        self.assertEqual(str(movement.quantity_after), "7.00")
+        self.assertEqual(movement.performed_by, self.user)
+        self.assertEqual(movement.reference_note, "Projet : Serveur fictif")
+        self.assertEqual(returned.status, SupplyStatus.TAKEN_FROM_STOCK)
+        supply.refresh_from_db()
+        self.assertEqual(supply.status, SupplyStatus.TAKEN_FROM_STOCK)
+
+    def test_decimal_quantity_withdrawn_exactly(self) -> None:
+        supply = self.supply(quantity=Decimal("0.50"))
+        consume_supply_from_inventory(supply.pk, self.user)
+        self.item.refresh_from_db()
+        self.assertEqual(str(self.item.quantity), "9.50")
+        [movement] = self.project_movements()
+        self.assertEqual(str(movement.delta), "-0.50")
+
+    def test_stock_brought_exactly_to_zero(self) -> None:
+        supply = self.supply(quantity=Decimal("10.00"))
+        consume_supply_from_inventory(supply.pk, self.user)
+        self.item.refresh_from_db()
+        self.assertEqual(str(self.item.quantity), "0.00")
+
+    def test_insufficient_stock_writes_nothing(self) -> None:
+        supply = self.supply(quantity=Decimal("10.01"))
+        with self.assertRaises(InsufficientStockError):
+            consume_supply_from_inventory(supply.pk, self.user)
+        self.assertNothingWritten(supply, SupplyStatus.TO_BUY)
+
+    def test_supply_without_item_refused(self) -> None:
+        supply = self.supply(inventory_item=None)
+        with self.assertRaises(ValidationError) as caught:
+            consume_supply_from_inventory(supply.pk, self.user)
+        self.assertEqual(caught.exception.messages, [SUPPLY_WITHOUT_ITEM_MESSAGE])
+        self.assertNothingWritten(supply, SupplyStatus.TO_BUY)
+
+    def test_already_taken_refused(self) -> None:
+        supply = self.supply(status=SupplyStatus.TAKEN_FROM_STOCK)
+        with self.assertRaises(ValidationError) as caught:
+            consume_supply_from_inventory(supply.pk, self.user)
+        self.assertEqual(caught.exception.messages, [SUPPLY_ALREADY_TAKEN_MESSAGE])
+        self.assertNothingWritten(supply, SupplyStatus.TAKEN_FROM_STOCK)
+
+    def test_second_withdrawal_refused(self) -> None:
+        supply = self.supply()
+        consume_supply_from_inventory(supply.pk, self.user)
+        with self.assertRaises(ValidationError) as caught:
+            consume_supply_from_inventory(supply.pk, self.user)
+        self.assertEqual(caught.exception.messages, [SUPPLY_ALREADY_TAKEN_MESSAGE])
+        self.item.refresh_from_db()
+        self.assertEqual(str(self.item.quantity), "7.00")
+        self.assertEqual(len(self.project_movements()), 1)
+
+    def test_unknown_supply_refused(self) -> None:
+        with self.assertRaises(ValidationError) as caught:
+            consume_supply_from_inventory(999_999, self.user)
+        self.assertEqual(caught.exception.messages, [SUPPLY_NOT_FOUND_MESSAGE])
+        self.item.refresh_from_db()
+        self.assertEqual(str(self.item.quantity), "10.00")
+        self.assertEqual(self.project_movements(), [])
+
+    def test_stale_instance_checked_against_database(self) -> None:
+        supply = self.supply()
+        stale = SupplyItem.objects.get(pk=supply.pk)
+        SupplyItem.objects.filter(pk=supply.pk).update(status=SupplyStatus.TAKEN_FROM_STOCK)
+        self.assertEqual(stale.status, SupplyStatus.TO_BUY)
+        with self.assertRaises(ValidationError) as caught:
+            consume_supply_from_inventory(stale.pk, self.user)
+        self.assertEqual(caught.exception.messages, [SUPPLY_ALREADY_TAKEN_MESSAGE])
+        self.assertNothingWritten(supply, SupplyStatus.TAKEN_FROM_STOCK)
+
+    def test_quantity_read_from_database(self) -> None:
+        supply = self.supply()
+        SupplyItem.objects.filter(pk=supply.pk).update(quantity=Decimal("4.00"))
+        consume_supply_from_inventory(supply.pk, self.user)
+        self.item.refresh_from_db()
+        self.assertEqual(str(self.item.quantity), "6.00")
+
+    def test_inactive_item_withdrawn(self) -> None:
+        InventoryItem.objects.filter(pk=self.item.pk).update(is_active=False)
+        supply = self.supply()
+        consume_supply_from_inventory(supply.pk, self.user)
+        self.item.refresh_from_db()
+        self.assertEqual(str(self.item.quantity), "7.00")
+        supply.refresh_from_db()
+        self.assertEqual(supply.status, SupplyStatus.TAKEN_FROM_STOCK)
+
+    def test_without_user(self) -> None:
+        supply = self.supply()
+        consume_supply_from_inventory(supply.pk, None)
+        [movement] = self.project_movements()
+        self.assertIsNone(movement.performed_by)
 
 
 class LinePriceTests(AmountAssertions, TestCase):
