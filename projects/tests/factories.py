@@ -1,0 +1,31 @@
+"""Factories of fictitious data for the projects tests (never real data)."""
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AbstractUser
+
+from projects.models import Project, ProjectCategory, ProjectMembership, ProjectRole
+
+
+def make_user(username: str = "alice") -> AbstractUser:
+    """Return the fictitious user with this username, created on first use."""
+    return get_user_model().objects.get_or_create(username=username)[0]
+
+
+def make_category(name: str = "Homelab") -> ProjectCategory:
+    """Return the fictitious category with this name, created on first use."""
+    return ProjectCategory.objects.get_or_create(name=name)[0]
+
+
+def make_project(**overrides: object) -> Project:
+    """Insert a fictitious project, without any member, in the shared category."""
+    fields: dict[str, object] = {"name": "Serveur fictif", "slug": "serveur-fictif"}
+    fields.update(overrides)
+    if "category" not in fields:
+        fields["category"] = make_category()
+    return Project.objects.create(**fields)
+
+
+def make_membership(
+    project: Project, user: AbstractUser, role: str = ProjectRole.EDITOR
+) -> ProjectMembership:
+    """Insert a membership directly, bypassing the services (test setup only)."""
+    return ProjectMembership.objects.create(project=project, user=user, role=role)

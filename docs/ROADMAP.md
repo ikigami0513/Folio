@@ -43,7 +43,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 
 ## Extension 2 — `projects`
 
-- [ ] **009 — `projects-core-models`** (A) : app `projects` ; `ProjectCategory`, `Project`,
+- [x] **009 — `projects-core-models`** (A) : app `projects` ; `ProjectCategory`, `Project`,
   `ProjectMembership` ; créateur ajouté en `OWNER`, dernier `OWNER` protégé ; migration.
 - [ ] **010 — `projects-permissions`** (I) : `permissions.py` et matrice complète
   `OWNER` / `EDITOR` / `VIEWER` / non-membre, testée.
