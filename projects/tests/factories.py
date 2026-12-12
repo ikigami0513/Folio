@@ -2,7 +2,13 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser
 
-from projects.models import Project, ProjectCategory, ProjectMembership, ProjectRole
+from projects.models import (
+    Project,
+    ProjectCategory,
+    ProjectMembership,
+    ProjectRole,
+    Task,
+)
 
 
 def make_user(username: str = "alice", **fields: object) -> AbstractUser:
@@ -32,3 +38,10 @@ def make_membership(
 ) -> ProjectMembership:
     """Insert a membership directly, bypassing the services (test setup only)."""
     return ProjectMembership.objects.create(project=project, user=user, role=role)
+
+
+def make_task(project: Project, **overrides: object) -> Task:
+    """Insert a fictitious task through ``save()``, without ``full_clean()``."""
+    fields: dict[str, object] = {"title": "Tâche fictive"}
+    fields.update(overrides)
+    return Task.objects.create(project=project, **fields)

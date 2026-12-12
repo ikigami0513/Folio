@@ -10,6 +10,7 @@ from django.db.models import ProtectedError
 from django.test import SimpleTestCase, TestCase
 
 from projects.models import (
+    BUDGET_LIMIT_NEGATIVE_MESSAGE,
     Project,
     ProjectCategory,
     ProjectMembership,
@@ -126,6 +127,47 @@ class DeletionTests(TestCase):
     def test_deleting_unused_category_accepted(self) -> None:
         make_category("Vide").delete()
         self.assertFalse(ProjectCategory.objects.filter(name="Vide").exists())
+
+    def test_deleting_member_user_refused(self) -> None:
+        project = make_project()
+        user = make_user()
+        make_membership(project, user, ProjectRole.OWNER)
+        with self.assertRaises(ProtectedError), transaction.atomic():
+            user.delete()
+        self.assertTrue(ProjectMembership.objects.filter(user=user).exists())
+
+    def test_deleting_user_without_membership_accepted(self) -> None:
+        user = make_user("bob")
+        user.delete()
+        self.assertFalse(type(user).objects.filter(username="bob").exists())
+
+
+class BudgetLimitTests(TestCase):
+    def setUp(self) -> None:
+        self.project = make_project()
+
+    def test_negative_refused_by_full_clean(self) -> None:
+        self.project.budget_limit = Decimal("-0.01")
+        with self.assertRaises(ValidationError) as context:
+            self.project.full_clean()
+        self.assertIn(
+            BUDGET_LIMIT_NEGATIVE_MESSAGE, context.exception.message_dict["budget_limit"]
+        )
+
+    def test_negative_refused_in_database(self) -> None:
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Project.objects.filter(pk=self.project.pk).update(budget_limit=Decimal("-0.01"))
+        self.project.refresh_from_db()
+        self.assertIsNone(self.project.budget_limit)
+
+    def test_zero_and_null_accepted(self) -> None:
+        for value in (Decimal("0.00"), None):
+            with self.subTest(value=value):
+                self.project.budget_limit = value
+                self.project.full_clean()
+                self.project.save()
+                self.project.refresh_from_db()
+                self.assertEqual(self.project.budget_limit, value)
 
 
 class LabelTests(SimpleTestCase):

@@ -1,12 +1,21 @@
-"""Core of the projects app: categories, projects and their members.
+"""Core of the projects app: categories, projects, their members and tasks.
 
 ``projects`` sits at the top of the dependency graph: it may import ``documents``
 and ``inventory``, never ``budget`` (docs/ARCHITECTURE_MASTER.md section 3).
 Projects and memberships are created and changed through
 ``projects/services/projects.py``, which keeps at least one ``OWNER`` per project.
 """
+from decimal import Decimal
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models import Q
+from django.utils import timezone
+
+BUDGET_LIMIT_NEGATIVE_MESSAGE = "Le budget maximum ne peut pas être négatif."
+ASSIGNEE_NOT_MEMBER_MESSAGE = "Le responsable doit être membre du projet."
 
 
 class ProjectCategory(models.Model):
@@ -38,6 +47,8 @@ class Project(models.Model):
     """A personal project shared between some members of the household.
 
     ``category`` is ``PROTECT``: removing a category must never erase projects.
+    ``budget_limit`` is ``NULL`` (no budget) or ``>= 0``: checked by the field
+    validator and, for writes that skip ``full_clean()``, by a ``CHECK`` constraint.
     """
 
     name = models.CharField("nom", max_length=150)
@@ -55,7 +66,14 @@ class Project(models.Model):
     description = models.TextField("description", blank=True)
     next_action = models.CharField("prochaine action", max_length=255, blank=True)
     budget_limit = models.DecimalField(
-        "budget maximum", max_digits=10, decimal_places=2, null=True, blank=True
+        "budget maximum",
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[
+            MinValueValidator(Decimal("0.00"), message=BUDGET_LIMIT_NEGATIVE_MESSAGE)
+        ],
     )
     target_date = models.DateField("date cible", null=True, blank=True)
     documents = models.ManyToManyField(
@@ -68,6 +86,14 @@ class Project(models.Model):
         verbose_name = "projet"
         verbose_name_plural = "projets"
         ordering = ["name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(budget_limit__gte=Decimal("0.00"))
+                | Q(budget_limit__isnull=True),
+                name="project_budget_limit_not_negative",
+                violation_error_message=BUDGET_LIMIT_NEGATIVE_MESSAGE,
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.name
@@ -87,6 +113,10 @@ class ProjectMembership(models.Model):
     Never change the role of an ``OWNER`` or delete a membership directly: go
     through ``change_member_role()`` / ``remove_member()``, which refuse to leave
     a project without an ``OWNER``. Deleting the project itself cascades here.
+
+    ``user`` is ``PROTECT``: deleting an account must never leave a project
+    without an ``OWNER``. A user who leaves is deactivated, or first removed from
+    each project by ``remove_member()``; accounts are not deleted.
     """
 
     project = models.ForeignKey(
@@ -94,7 +124,7 @@ class ProjectMembership(models.Model):
     )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="project_memberships",
         verbose_name="utilisateur",
     )
@@ -116,3 +146,126 @@ class ProjectMembership(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user} — {self.project} ({self.get_role_display()})"
+
+
+class TaskStatus(models.TextChoices):
+    """Progress of a task; ``completed_at`` follows ``DONE`` (see ``Task.save()``)."""
+
+    TODO = "TODO", "À faire"
+    IN_PROGRESS = "IN_PROGRESS", "En cours"
+    WAITING = "WAITING", "En attente"
+    DONE = "DONE", "Terminée"
+
+
+class TaskPriority(models.TextChoices):
+    """Priority of a task (distinct from ``EnergyLevel``: different labels)."""
+
+    LOW = "LOW", "Basse"
+    MEDIUM = "MEDIUM", "Moyenne"
+    HIGH = "HIGH", "Haute"
+
+
+class EnergyLevel(models.TextChoices):
+    """Energy a task requires, used to pick what to do now (ticket 019)."""
+
+    LOW = "LOW", "Faible"
+    MEDIUM = "MEDIUM", "Moyenne"
+    HIGH = "HIGH", "Élevée"
+
+
+class DurationBucket(models.TextChoices):
+    """Estimated duration of a task.
+
+    Stored values start with a digit, which is not a valid Python identifier,
+    hence member names such as ``MIN_15``.
+    """
+
+    MIN_15 = "15M", "15 minutes"
+    MIN_30 = "30M", "30 minutes"
+    HOUR_1 = "1H", "1 heure"
+    HOURS_2_PLUS = "2H_PLUS", "2 heures ou plus"
+
+
+class Task(models.Model):
+    """A unit of work in a project, optionally assigned to one of its members.
+
+    ``completed_at`` is maintained by ``save()``: a ``QuerySet.update(status=...)``
+    bypasses it, so status changes always go through ``save()``. ``save()`` does
+    not call ``full_clean()``: the assignee check of ``clean()`` runs in the admin
+    form (ticket 016) or in an explicit ``full_clean()``.
+    """
+
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="tasks", verbose_name="projet"
+    )
+    title = models.CharField("titre", max_length=200)
+    description = models.TextField("description", blank=True)
+    status = models.CharField(
+        "statut", max_length=15, choices=TaskStatus, default=TaskStatus.TODO
+    )
+    priority = models.CharField(
+        "priorité", max_length=10, choices=TaskPriority, default=TaskPriority.MEDIUM
+    )
+    duration_bucket = models.CharField(
+        "durée estimée",
+        max_length=10,
+        choices=DurationBucket,
+        default=DurationBucket.MIN_30,
+    )
+    energy_level = models.CharField(
+        "énergie requise", max_length=10, choices=EnergyLevel, default=EnergyLevel.MEDIUM
+    )
+    assignee = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_tasks",
+        verbose_name="responsable",
+    )
+    waiting_reason = models.CharField("motif d'attente", max_length=255, blank=True)
+    due_date = models.DateField("échéance", null=True, blank=True)
+    completed_at = models.DateTimeField("terminée le", null=True, blank=True)
+    documents = models.ManyToManyField(
+        "documents.Document", blank=True, related_name="tasks", verbose_name="documents"
+    )
+    created_at = models.DateTimeField("créée le", auto_now_add=True)
+    updated_at = models.DateTimeField("modifiée le", auto_now=True)
+
+    class Meta:
+        verbose_name = "tâche"
+        verbose_name_plural = "tâches"
+        # Views sort tasks themselves (tickets 016 and 018).
+        ordering = ["pk"]
+
+    def __str__(self) -> str:
+        return self.title
+
+    def clean(self) -> None:
+        """Refuse an assignee who is not a member (any role) of the project.
+
+        Identifiers are tested rather than ``self.project``, which raises
+        ``RelatedObjectDoesNotExist`` on a task without a project; that case is
+        reported by ``full_clean()`` on the ``project`` field itself.
+        """
+        super().clean()
+        if self.assignee_id is None or self.project_id is None:
+            return
+        is_member = ProjectMembership.objects.filter(
+            project_id=self.project_id, user_id=self.assignee_id
+        ).exists()
+        if not is_member:
+            raise ValidationError({"assignee": ASSIGNEE_NOT_MEMBER_MESSAGE})
+
+    def save(self, *args: object, **kwargs: object) -> None:
+        """Keep ``completed_at`` in step with the status before writing.
+
+        Set to ``timezone.now()`` when the task becomes ``DONE`` (kept on later
+        saves while it stays ``DONE``), cleared as soon as it is reopened.
+        """
+        if self.status == TaskStatus.DONE:
+            if self.completed_at is None:
+                self.completed_at = timezone.now()
+        else:
+            self.completed_at = None
+        super().save(*args, **kwargs)

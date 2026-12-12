@@ -48,7 +48,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 - [x] **010 — `projects-permissions`** (A) : `permissions.py` et matrice complète
   `OWNER` / `EDITOR` / `VIEWER` / non-membre, testée. Passé de I à A le 2026-12-12 : la
   combinaison permissions Django / rôles est tranchée (`docs/ARCHITECTURE_MASTER.md` 8.2).
-- [ ] **011 — `projects-tasks`** (A) : modèle `Task` (membre assigné, `completed_at` automatique) ;
+- [x] **011 — `projects-tasks`** (A) : modèle `Task` (membre assigné, `completed_at` automatique) ;
   points ouverts n° 1 et 2 tranchés le 2026-12-12 (`ProjectMembership.user` en `PROTECT`,
   `budget_limit >= 0`, `docs/ARCHITECTURE_MASTER.md` 8.1).
 - [ ] **012 — `projects-journal`** (A) : `SessionLog`, `ProjectDecision`, `ExternalLink` ;
