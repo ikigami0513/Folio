@@ -57,7 +57,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   dépassement de budget.
 - [ ] **014 — `projects-inventory-bridge`** (A) : `consume_supply_from_inventory()` par
   `adjust_stock()`, atomique.
-- [ ] **015 — `projects-admin-core`** (A) : `ProjectCategoryAdmin`, `ProjectAdmin` et ses membres,
+- [ ] **015 — `projects-admin-core`** (A) : `ProjectCategoryAdmin`, `LinkTypeAdmin`, `ProjectAdmin` et ses membres,
   cloisonnés par permission ; groupe « Projets & Chantiers » du menu latéral.
 - [ ] **016 — `projects-admin-tasks`** (A) : `TaskAdmin` et actions de statut, `SessionLogAdmin`,
   `ProjectDecisionAdmin`, `ExternalLinkAdmin` (et liens en ligne sur le projet), cloisonnés.

@@ -364,21 +364,31 @@ class ProjectDecision(models.Model):
         return self.title
 
 
-class LinkType(models.TextChoices):
-    """Kind of external resource a link points to."""
+class LinkType(models.Model):
+    """Kind of external resource a link points to (repository, supplier...).
 
-    REPO = "REPO", "Dépôt de code"
-    ISSUE_PR = "ISSUE_PR", "Ticket / PR"
-    DOC = "DOC", "Documentation"
-    SUPPLIER = "SUPPLIER", "Fournisseur"
-    TUTORIAL = "TUTORIAL", "Tutoriel"
-    OTHER = "OTHER", "Autre"
+    A table rather than fixed choices: no code depends on a given type, and the
+    household adds its own types from the admin without a migration.
+    """
+
+    name = models.CharField("nom", max_length=80, unique=True)
+    is_active = models.BooleanField("actif", default=True)
+
+    class Meta:
+        verbose_name = "type de lien"
+        verbose_name_plural = "types de liens"
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
 
 
 class ExternalLink(models.Model):
     """A URL useful to a project, optionally attached to one of its tasks.
 
     ``task`` is ``SET_NULL``: deleting a task keeps the link on the project.
+    ``link_type`` is optional and ``PROTECT``: a type in use cannot be deleted,
+    only deactivated.
     """
 
     project = models.ForeignKey(
@@ -397,8 +407,15 @@ class ExternalLink(models.Model):
     )
     title = models.CharField("titre", max_length=200)
     url = models.URLField("adresse", max_length=500)
-    link_type = models.CharField(
-        "type de lien", max_length=10, choices=LinkType, default=LinkType.OTHER
+    # PROTECT: removing a type in use must never erase links. Empty means
+    # "not classified", which replaces the former "Autre" choice.
+    link_type = models.ForeignKey(
+        LinkType,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="external_links",
+        verbose_name="type de lien",
     )
     notes = models.TextField("notes", blank=True)
     created_by = models.ForeignKey(

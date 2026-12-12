@@ -17,7 +17,12 @@ from projects.models import (
     SessionLog,
     Task,
 )
-from projects.tests.factories import make_project, make_task, make_user
+from projects.tests.factories import (
+    make_link_type,
+    make_project,
+    make_task,
+    make_user,
+)
 
 URL = "https://example.invalid/depot"
 
@@ -160,24 +165,26 @@ class ExternalLinkTests(TestCase):
         second = self.build_link(title="Autre lien")
         second.save()
         first.refresh_from_db()
-        self.assertEqual(first.link_type, LinkType.OTHER)
+        self.assertIsNone(first.link_type)
         self.assertIsNone(first.task)
         self.assertEqual(first.notes, "")
         self.assertEqual(str(first), "Dépôt fictif")
         self.assertEqual(list(ExternalLink.objects.all()), [first, second])
 
-    def test_link_type_labels(self) -> None:
-        self.assertEqual(
-            [str(label) for label in LinkType.labels],
-            [
-                "Dépôt de code",
-                "Ticket / PR",
-                "Documentation",
-                "Fournisseur",
-                "Tutoriel",
-                "Autre",
-            ],
-        )
+    def test_link_type_set(self) -> None:
+        link_type = make_link_type()
+        link = self.build_link(link_type=link_type)
+        link.full_clean()
+        link.save()
+        link.refresh_from_db()
+        self.assertEqual(link.link_type, link_type)
+        self.assertEqual(list(link_type.external_links.all()), [link])
+
+    def test_link_type_is_protected(self) -> None:
+        link_type = make_link_type()
+        self.build_link(link_type=link_type).save()
+        with self.assertRaises(ProtectedError), transaction.atomic():
+            link_type.delete()
 
     def test_cascade_from_project(self) -> None:
         self.build_link().save()
@@ -216,3 +223,23 @@ class ExternalLinkTests(TestCase):
             link.full_clean()
         self.assertIn("project", caught.exception.message_dict)
         self.assertNotIn("task", caught.exception.message_dict)
+
+
+class LinkTypeTests(TestCase):
+    def test_defaults_str_and_ordering(self) -> None:
+        tutorial = make_link_type("Tutoriel")
+        doc = make_link_type("Documentation")
+        tutorial.refresh_from_db()
+        self.assertTrue(tutorial.is_active)
+        self.assertEqual(str(tutorial), "Tutoriel")
+        self.assertEqual(list(LinkType.objects.all()), [doc, tutorial])
+
+    def test_name_unique(self) -> None:
+        make_link_type("Fournisseur")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            LinkType.objects.create(name="Fournisseur")
+
+    def test_unused_type_can_be_deleted(self) -> None:
+        link_type = make_link_type()
+        link_type.delete()
+        self.assertFalse(LinkType.objects.exists())

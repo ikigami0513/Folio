@@ -389,11 +389,15 @@ au stock `inventory` et ressources documentaires via `documents`.
   `updated_at`. **Validation `clean()`** : `quantity > 0` ; prix unitaires `>= 0` si
   renseignés ; si `task` est renseignée, `task.project == project` (et auto-remplit
   `project` depuis `task` si omis).
+* **`LinkType`** : `name` (`CharField(max_length=80)`, unique), `is_active`
+  (`BooleanField`, default=`True`). Tri par défaut `["name"]`. Référentiel modifiable
+  depuis l'admin, sans valeur pré-remplie ; un type utilisé ne se supprime pas, il se
+  désactive.
 * **`ExternalLink`** : `project` (`ForeignKey(Project)`, CASCADE,
   related_name=`"external_links"`), `task` (`ForeignKey(Task)`, null=`True`, blank=`True`,
   SET_NULL, related_name=`"external_links"`), `title` (`CharField(max_length=200)`), `url`
-  (`URLField(max_length=500)`), `link_type` (`REPO`, `ISSUE_PR`, `DOC`, `SUPPLIER`,
-  `TUTORIAL`, `OTHER`, default=`OTHER`), `notes`, `created_by` (`ForeignKey(User)`,
+  (`URLField(max_length=500)`), `link_type` (`ForeignKey(LinkType)`, PROTECT, null=`True`,
+  blank=`True`, related_name=`"external_links"` ; vide = non classé), `notes`, `created_by` (`ForeignKey(User)`,
   PROTECT), `created_at`. Tri par défaut `["pk"]`. **Validation `clean()`** : si `task` est
   renseignée, `task.project == project`.
 
@@ -461,7 +465,7 @@ au stock `inventory` et ressources documentaires via `documents`.
   (lien cliquable), total calculé ; actions en masse **« Prélever dans l'inventaire
   (Stock) »**, **« Marquer comme Commandé »**, **« Marquer comme Reçu »**.
 * **`SessionLogAdmin`**, **`ProjectDecisionAdmin`**, **`ExternalLinkAdmin`**,
-  **`ProjectCategoryAdmin`**.
+  **`ProjectCategoryAdmin`**, **`LinkTypeAdmin`**.
 * **Section Dashboard Projets (4 blocs)** :
   1. Cartes **« Projets actifs »** (`ACTIVE`) : catégorie, `next_action`, dernière session,
      progression `X / Y`, alerte `is_over_budget` ou fournitures `TO_BUY`.
@@ -580,3 +584,4 @@ ticket 011 : voir le journal (section 11) et la section 8.1.
 | 2026-12-12 | Section 10 : points n° 1 et 2 remplacés par un renvoi au journal ; **point n° 3 ajouté** (responsable d'une tâche retiré du projet), à trancher avant le ticket 016 | Points tranchés ; le n° 3 apparaît avec `Task.assignee` et touche `remove_member` |
 | 2026-12-12 | Section 8.1 : tri par défaut de `SessionLog` `["-date", "-pk"]`, de `ProjectDecision` et `ExternalLink` `["pk"]` ; section 8.2 : signature de `log_session` avec `next_step=""` nommé | Relecture du brouillon du ticket 012 : un journal se lit du plus récent au plus ancien (« dernière session » du tableau de bord, ticket 018), les autres vues trient elles-mêmes comme pour `Task` ; le comportement du service dépend de `next_step`, facultatif, qui doit se lire dans la signature |
 | 2026-12-12 | Section 8.1 : **`SessionLog.duration_minutes >= 1`** par `MinValueValidator(1)` et contrainte `CHECK` (`NULL` = durée non notée, `0` refusé), un seul message | Une séance journalisée est passée et a toujours une durée ; `0` doublerait le sens de `NULL` et passerait inaperçu dans une somme du temps passé |
+| 2026-12-12 | Section 8.1 : **`LinkType` devient un modèle** (`name` unique, `is_active`, tri par nom) au lieu d'une classe de choix ; `ExternalLink.link_type` passe de `CharField` (défaut `OTHER`) à `ForeignKey(LinkType)` facultative en `PROTECT` (vide = non classé), sans type pré-rempli ; section 8.3 : `LinkTypeAdmin` ajouté. Choix de l'auteur à la relecture du ticket 012, avant la fusion (migration 0003 regénérée) | Aucun code ne dépend d'un type de lien : c'est une donnée, comme `ProjectCategory`, que le foyer complète depuis l'admin sans migration. `PROTECT` : supprimer un type ne doit ni effacer ni déclasser des liens. Le défaut « Autre » supposerait une ligne présente dans toute base ; le champ vide joue ce rôle |

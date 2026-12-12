@@ -3,6 +3,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser
 
 from projects.models import (
+    LinkType,
     Project,
     ProjectCategory,
     ProjectMembership,
@@ -22,6 +23,11 @@ def make_user(username: str = "alice", **fields: object) -> AbstractUser:
 def make_category(name: str = "Homelab") -> ProjectCategory:
     """Return the fictitious category with this name, created on first use."""
     return ProjectCategory.objects.get_or_create(name=name)[0]
+
+
+def make_link_type(name: str = "Dépôt de code") -> LinkType:
+    """Return the fictitious link type with this name, created on first use."""
+    return LinkType.objects.get_or_create(name=name)[0]
 
 
 def make_project(**overrides: object) -> Project:
