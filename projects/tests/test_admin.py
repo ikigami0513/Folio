@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from documents.tests.base import TemporaryMediaTestCase
 from documents.tests.factories import make_document
+from projects.admin import ProjectAdmin
 from projects.models import Project, ProjectMembership, ProjectRole, ProjectStatus, TaskStatus
 from projects.services.projects import (
     LAST_OWNER_DEMOTION_MESSAGE,
@@ -145,6 +146,12 @@ class ProjectListTests(ProjectAdminMixin, TestCase):
         )
         counts = {project.pk: project.open_tasks for project in self.listed()}
         self.assertEqual(counts, {self.project.pk: 3, self.other.pk: 0})
+
+    def test_status_badge_covers_every_status(self) -> None:
+        # A status missing from the mapping is shown as its raw code by Unfold.
+        self.assertEqual(
+            set(ProjectAdmin.status_display.label), set(ProjectStatus.values)
+        )
 
     def test_status_badge_and_columns(self) -> None:
         self.project.next_action = "Brancher le switch"

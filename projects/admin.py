@@ -286,6 +286,8 @@ class ProjectAdmin(ModelAdmin):
             ProjectStatus.ACTIVE: "success",
             ProjectStatus.PAUSED: "warning",
             ProjectStatus.DONE: "primary",
+            # Any key outside Unfold's colours renders the neutral grey badge.
+            ProjectStatus.ARCHIVED: "default",
         },
     )
     def status_display(self, project: Project) -> tuple[str, str] | str:
