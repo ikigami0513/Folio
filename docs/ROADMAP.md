@@ -53,8 +53,8 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   `budget_limit >= 0`, `docs/ARCHITECTURE_MASTER.md` 8.1).
 - [x] **012 — `projects-journal`** (A) : `SessionLog`, `ProjectDecision`, `ExternalLink` ;
   `log_session()` met à jour `next_action`.
-- [ ] **013 — `projects-supplies`** (A) : modèle `SupplyItem`, prix et totaux par projet,
-  dépassement de budget.
+- [ ] **013 — `projects-supplies`** (A) : modèle `SupplyItem`, création par `create_supply()`,
+  prix et totaux par projet, dépassement de budget.
 - [ ] **014 — `projects-inventory-bridge`** (A) : `consume_supply_from_inventory()` par
   `adjust_stock()`, atomique.
 - [ ] **015 — `projects-admin-core`** (A) : `ProjectCategoryAdmin`, `LinkTypeAdmin`, `ProjectAdmin` et ses membres,

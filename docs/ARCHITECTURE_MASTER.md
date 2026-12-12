@@ -379,16 +379,23 @@ au stock `inventory` et ressources documentaires via `documents`.
   `task` (`ForeignKey(Task)`, null=`True`, blank=`True`, SET_NULL,
   related_name=`"supplies"`), `inventory_item` (`ForeignKey("inventory.InventoryItem")`,
   null=`True`, blank=`True`, SET_NULL, related_name=`"project_supplies"`), `name`
-  (`CharField(max_length=200)` — copié depuis `inventory_item.name` si vide à la création),
+  (`CharField(max_length=200)` — recopié de `inventory_item.name` par `create_supply()` s'il est omis),
   `quantity` (`DecimalField(10, 2)`, default=`Decimal("1.00")`), `unit`
   (`CharField(max_length=30)`, blank=`True`), `estimated_unit_price` (`DecimalField(10, 2)`,
   null=`True`, blank=`True`), `actual_unit_price` (`DecimalField(10, 2)`, null=`True`,
   blank=`True`), `status` (`TO_BUY`, `ORDERED`, `RECEIVED`, `TAKEN_FROM_STOCK`,
   default=`TO_BUY`), `supplier_name` (`CharField(max_length=120)`, blank=`True`),
   `supplier_url` (`URLField(max_length=500)`, blank=`True`), `notes`, `created_at`,
-  `updated_at`. **Validation `clean()`** : `quantity > 0` ; prix unitaires `>= 0` si
-  renseignés ; si `task` est renseignée, `task.project == project` (et auto-remplit
-  `project` depuis `task` si omis).
+  `updated_at`. Tri par défaut `["pk"]`. **Validation** : `quantity > 0`
+  (`MinValueValidator(Decimal("0.01"))` et contrainte `CHECK`
+  `supplyitem_quantity_positive`, `QUANTITY_NOT_POSITIVE_MESSAGE`) ; prix unitaires `NULL`
+  ou `>= 0` (`MinValueValidator(Decimal("0.00"))` et contraintes `CHECK`
+  `supplyitem_estimated_unit_price_not_negative` / `supplyitem_actual_unit_price_not_negative`,
+  un seul `UNIT_PRICE_NEGATIVE_MESSAGE`), sur le modèle de `Project.budget_limit` ;
+  `clean()` : si `task_id` et `project_id` sont renseignés, la tâche doit appartenir au
+  projet (`TASK_OTHER_PROJECT_MESSAGE`, sous `task`). Le modèle ne remplit rien lui-même :
+  `project` (depuis `task`) et `name` (depuis `inventory_item.name`) sont complétés par
+  `create_supply()` (section 8.2).
 * **`LinkType`** : `name` (`CharField(max_length=80)`, unique), `is_active`
   (`BooleanField`, default=`True`). Tri par défaut `["name"]`. Référentiel modifiable
   depuis l'admin, sans valeur pré-remplie ; un type utilisé ne se supprime pas, il se
@@ -430,13 +437,22 @@ au stock `inventory` et ressources documentaires via `documents`.
     `change_project` **et** `can_edit_project`. Un staff titulaire de `view_project` sans
     adhésion voit une liste vide.
 * **Fournitures, budget & pont inventaire (`supplies.py`)** :
+  * `create_supply(**fields) -> SupplyItem` : seul chemin de création d'une fourniture
+    (comme `create_item` d'`inventory`) ; dans `transaction.atomic()`, complète `project`
+    depuis `task` et `name` depuis `inventory_item.name` quand ils sont omis (une valeur
+    donnée n'est jamais remplacée), puis `full_clean()` avant l'écriture ; aucun contrôle de
+    droits. Le remplissage n'est pas dans le modèle : le formulaire d'admin refuserait un
+    champ obligatoire vide avant toute validation du modèle, et `objects.create()` ne passe
+    pas par `full_clean()`.
   * `effective_unit_price` = `actual_unit_price` sinon `estimated_unit_price` sinon
     `Decimal("0.00")`.
   * `line_total` = `(quantity * effective_unit_price).quantize(Decimal("0.01"),
     ROUND_HALF_UP)` (`0.00` si `TAKEN_FROM_STOCK` sans prix saisi).
   * Totaux par projet : `total_to_buy`, `total_ordered`, `total_acquired` (`RECEIVED` +
-    `TAKEN_FROM_STOCK`), `grand_total`, `budget_remaining`, `is_over_budget` (si
-    `budget_limit` défini).
+    `TAKEN_FROM_STOCK`), `grand_total` (= somme des trois, donc de toutes les lignes),
+    `budget_remaining` (= `budget_limit - grand_total`, **négatif** en cas de dépassement),
+    `is_over_budget` (`grand_total > budget_limit`, égalité sans dépassement) ; ces deux
+    derniers valent `None` sans `budget_limit`. Sommes calculées en Python sur les colonnes.
   * `consume_supply_from_inventory(supply_item_id, user) -> SupplyItem` : dans
     `transaction.atomic()`, vérifie `inventory_item` non nul et `status !=
     TAKEN_FROM_STOCK`, appelle `inventory.services.stock.adjust_stock(item_id=...,
@@ -460,7 +476,8 @@ au stock `inventory` et ressources documentaires via `documents`.
 * **`TaskAdmin`** : filtres (`project`, `status`, `duration_bucket`, `energy_level`,
   `priority`, `assignee`) ; actions en masse **« Marquer comme terminée »**, **« Passer en En
   cours »**, **« Passer en En attente »** ; `autocomplete_fields = ["documents"]`.
-* **`SupplyItemAdmin`** : `autocomplete_fields = ["inventory_item"]` ; colonnes `project`,
+* **`SupplyItemAdmin`** : ajout par `create_supply()` (`project` et `name` facultatifs dans
+  le formulaire d'ajout, complétés par le service) ; `autocomplete_fields = ["inventory_item"]` ; colonnes `project`,
   `name`, `quantity` + `unit`, `status`, stock disponible dans l'inventaire lié, fournisseur
   (lien cliquable), total calculé ; actions en masse **« Prélever dans l'inventaire
   (Stock) »**, **« Marquer comme Commandé »**, **« Marquer comme Reçu »**.
@@ -585,3 +602,6 @@ ticket 011 : voir le journal (section 11) et la section 8.1.
 | 2026-12-12 | Section 8.1 : tri par défaut de `SessionLog` `["-date", "-pk"]`, de `ProjectDecision` et `ExternalLink` `["pk"]` ; section 8.2 : signature de `log_session` avec `next_step=""` nommé | Relecture du brouillon du ticket 012 : un journal se lit du plus récent au plus ancien (« dernière session » du tableau de bord, ticket 018), les autres vues trient elles-mêmes comme pour `Task` ; le comportement du service dépend de `next_step`, facultatif, qui doit se lire dans la signature |
 | 2026-12-12 | Section 8.1 : **`SessionLog.duration_minutes >= 1`** par `MinValueValidator(1)` et contrainte `CHECK` (`NULL` = durée non notée, `0` refusé), un seul message | Une séance journalisée est passée et a toujours une durée ; `0` doublerait le sens de `NULL` et passerait inaperçu dans une somme du temps passé |
 | 2026-12-12 | Section 8.1 : **`LinkType` devient un modèle** (`name` unique, `is_active`, tri par nom) au lieu d'une classe de choix ; `ExternalLink.link_type` passe de `CharField` (défaut `OTHER`) à `ForeignKey(LinkType)` facultative en `PROTECT` (vide = non classé), sans type pré-rempli ; section 8.3 : `LinkTypeAdmin` ajouté. Choix de l'auteur à la relecture du ticket 012, avant la fusion (migration 0003 regénérée) | Aucun code ne dépend d'un type de lien : c'est une donnée, comme `ProjectCategory`, que le foyer complète depuis l'admin sans migration. `PROTECT` : supprimer un type ne doit ni effacer ni déclasser des liens. Le défaut « Autre » supposerait une ligne présente dans toute base ; le champ vide joue ce rôle |
+| 2026-12-12 | Section 8.1 : **validation de `SupplyItem` par validateurs de champ et contraintes `CHECK`** (`quantity > 0`, prix `NULL` ou `>= 0`, noms des contraintes et des messages fixés) au lieu de `clean()`, qui ne garde que la tâche d'un autre projet ; tri par défaut `["pk"]` | Relecture du brouillon du ticket 013 : même règle que `Project.budget_limit` et `SessionLog.duration_minutes` ; l'erreur s'affiche sous le champ et la base refuse aussi un `update()` |
+| 2026-12-12 | Sections 8.1, 8.2 et 8.3 : **remplissage de `project` (depuis `task`) et de `name` (depuis `inventory_item`) déplacé du modèle vers le service `create_supply()`**, seul chemin de création ; `SupplyItemAdmin` l'appelle à l'ajout | Dans `clean()`, le remplissage arriverait après le refus du champ obligatoire vide par `full_clean()` ; dans l'admin, le formulaire refuse ce champ avant même le modèle ; `objects.create()` ne valide rien. Motif déjà suivi par `create_item` et `create_project` |
+| 2026-12-12 | Section 8.2 : **`grand_total`** = somme de toutes les lignes, **`budget_remaining`** = `budget_limit - grand_total`, négatif en cas de dépassement, **`is_over_budget`** strict ; `None` sans budget | Définitions laissées implicites, relevées à la relecture du brouillon du ticket 013 ; un reste négatif dit de combien le budget est dépassé |
