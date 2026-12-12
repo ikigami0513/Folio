@@ -129,6 +129,7 @@ class SidebarTransferEntryTests(TestCase):
                 "Finances",
                 "Coffre documentaire",
                 "Inventaire & Stock",
+                "Projets & Chantiers",
                 "Administration",
             ],
         )

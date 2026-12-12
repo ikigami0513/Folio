@@ -108,6 +108,17 @@ def sidebar_navigation(request: HttpRequest) -> list[dict[str, Any]]:
             ],
         },
         {
+            "title": "Projets & Chantiers",
+            "separator": True,
+            "items": [
+                _model_entry("Projets", "construction", "projects", "project"),
+                _model_entry(
+                    "Catégories de projets", "category", "projects", "projectcategory"
+                ),
+                _model_entry("Types de liens", "link", "projects", "linktype"),
+            ],
+        },
+        {
             "title": "Administration",
             "separator": True,
             "items": [

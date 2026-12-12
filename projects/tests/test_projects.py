@@ -16,7 +16,13 @@ from projects.services.projects import (
     create_project,
     remove_member,
 )
-from projects.tests.factories import make_category, make_membership, make_project, make_user
+from projects.tests.factories import (
+    make_category,
+    make_membership,
+    make_project,
+    make_task,
+    make_user,
+)
 
 
 class CreateProjectTests(TestCase):
@@ -190,6 +196,30 @@ class RemoveMemberTests(MembershipServiceTestCase):
         remove_member(membership=self.editor)
         with self.assertRaisesMessage(ValidationError, MEMBERSHIP_NOT_FOUND_MESSAGE):
             remove_member(membership=stale)
+
+    def test_removed_member_tasks_lose_their_assignee(self) -> None:
+        bob = self.editor.user
+        alice = self.owner.user
+        own_task = make_task(self.project, title="De bob", assignee=bob)
+        other_member_task = make_task(self.project, title="D'alice", assignee=alice)
+        elsewhere = make_project(name="Ailleurs", slug="ailleurs")
+        make_membership(elsewhere, bob, ProjectRole.OWNER)
+        other_project_task = make_task(elsewhere, title="Ailleurs", assignee=bob)
+        remove_member(membership=self.editor)
+        own_task.refresh_from_db()
+        other_member_task.refresh_from_db()
+        other_project_task.refresh_from_db()
+        self.assertIsNone(own_task.assignee)
+        self.assertEqual(other_member_task.assignee, alice)
+        self.assertEqual(other_project_task.assignee, bob)
+        own_task.full_clean()
+
+    def test_refused_removal_keeps_assignees(self) -> None:
+        task = make_task(self.project, assignee=self.owner.user)
+        with self.assertRaisesMessage(ValidationError, LAST_OWNER_REMOVAL_MESSAGE):
+            remove_member(membership=self.owner)
+        task.refresh_from_db()
+        self.assertEqual(task.assignee, self.owner.user)
 
     def test_deleting_project_stays_possible(self) -> None:
         self.project.delete()

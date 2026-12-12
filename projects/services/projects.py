@@ -10,7 +10,7 @@ from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from projects.models import Project, ProjectMembership, ProjectRole
+from projects.models import Project, ProjectMembership, ProjectRole, Task
 
 MEMBERSHIP_NOT_FOUND_MESSAGE = "Ce membre ne fait pas ou plus partie du projet."
 LAST_OWNER_DEMOTION_MESSAGE = (
@@ -97,6 +97,12 @@ def change_member_role(*, membership: ProjectMembership, role: str) -> ProjectMe
 def remove_member(*, membership: ProjectMembership) -> None:
     """Remove a member from a project; refused for its last ``OWNER``.
 
+    The tasks of this project assigned to the member lose their assignee in
+    the same transaction (open point 3, option A): ``Task.clean()`` would
+    otherwise refuse them, their assignee being no longer a member. Tasks of
+    the same user in other projects are untouched. ``update()`` skips
+    ``Task.save()``, which only maintains ``completed_at``: unchanged here.
+
     Deleting the whole project stays possible (``CASCADE``): the rule only
     protects a project that goes on existing.
     """
@@ -104,4 +110,7 @@ def remove_member(*, membership: ProjectMembership) -> None:
         current = _locked_membership(membership)
         if _is_last_owner(current):
             raise ValidationError(LAST_OWNER_REMOVAL_MESSAGE)
+        Task.objects.filter(
+            project_id=current.project_id, assignee_id=current.user_id
+        ).update(assignee=None)
         current.delete()

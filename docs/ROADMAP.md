@@ -57,7 +57,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   prix et totaux par projet, dépassement de budget.
 - [x] **014 — `projects-inventory-bridge`** (A) : `consume_supply_from_inventory()` par
   `adjust_stock()`, atomique.
-- [ ] **015 — `projects-admin-core`** (A) : `ProjectCategoryAdmin`, `LinkTypeAdmin`, `ProjectAdmin` et ses membres,
+- [x] **015 — `projects-admin-core`** (A) : `ProjectCategoryAdmin`, `LinkTypeAdmin`, `ProjectAdmin` et ses membres,
   cloisonnés par permission ; groupe « Projets & Chantiers » du menu latéral ; `remove_member()`
   vide le responsable des tâches du membre retiré (point ouvert n° 3 tranché le 2026-12-12).
 - [ ] **016 — `projects-admin-tasks`** (A) : `TaskAdmin` et actions de statut, `SessionLogAdmin`,
