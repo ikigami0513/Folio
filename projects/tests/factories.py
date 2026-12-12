@@ -1,6 +1,8 @@
 """Factories of fictitious data for the projects tests (never real data)."""
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser
+from django.db import models
 
 from projects.models import (
     LinkType,
@@ -8,6 +10,7 @@ from projects.models import (
     ProjectCategory,
     ProjectMembership,
     ProjectRole,
+    SupplyItem,
     Task,
 )
 
@@ -51,3 +54,27 @@ def make_task(project: Project, **overrides: object) -> Task:
     fields: dict[str, object] = {"title": "Tâche fictive"}
     fields.update(overrides)
     return Task.objects.create(project=project, **fields)
+
+
+def make_supply(project: Project, **overrides: object) -> SupplyItem:
+    """Insert a fictitious supply directly, bypassing ``create_supply()``."""
+    fields: dict[str, object] = {"name": "Câble fictif"}
+    fields.update(overrides)
+    return SupplyItem.objects.create(project=project, **fields)
+
+
+def make_inventory_item(name: str = "Vis fictive") -> models.Model:
+    """Insert a fictitious inventory item, its inventory and category included.
+
+    Models are looked up by ``apps.get_model()``: ``projects`` imports nothing
+    from ``inventory`` before ticket 014 (guard of ``test_models.py``).
+    """
+    inventory = apps.get_model("inventory", "Inventory").objects.get_or_create(
+        slug="atelier-fictif", defaults={"name": "Atelier fictif"}
+    )[0]
+    category = apps.get_model("inventory", "ItemCategory").objects.get_or_create(
+        slug="visserie-fictive", defaults={"name": "Visserie fictive"}
+    )[0]
+    return apps.get_model("inventory", "InventoryItem").objects.create(
+        name=name, inventory=inventory, category=category, bin_code="A-1-1"
+    )

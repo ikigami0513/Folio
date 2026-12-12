@@ -1,4 +1,4 @@
-"""Core of the projects app: categories, projects, their members and tasks.
+"""Core of the projects app: categories, projects, members, tasks, journals, supplies.
 
 ``projects`` sits at the top of the dependency graph: it may import ``documents``
 and ``inventory``, never ``budget`` (docs/ARCHITECTURE_MASTER.md section 3).
@@ -18,8 +18,10 @@ BUDGET_LIMIT_NEGATIVE_MESSAGE = "Le budget maximum ne peut pas être négatif."
 ASSIGNEE_NOT_MEMBER_MESSAGE = "Le responsable doit être membre du projet."
 DURATION_NOT_POSITIVE_MESSAGE = "La durée doit être d’au moins une minute."
 # Shared by every model linked both to a project and to one of its tasks
-# (ExternalLink here, SupplyItem in ticket 013).
+# (ExternalLink and SupplyItem).
 TASK_OTHER_PROJECT_MESSAGE = "La tâche doit appartenir au projet."
+QUANTITY_NOT_POSITIVE_MESSAGE = "La quantité doit être strictement positive."
+UNIT_PRICE_NEGATIVE_MESSAGE = "Le prix unitaire ne peut pas être négatif."
 
 
 class ProjectCategory(models.Model):
@@ -441,6 +443,130 @@ class ExternalLink(models.Model):
         Identifiers are tested, as in ``Task.clean()``: ``self.project`` raises
         ``RelatedObjectDoesNotExist`` on a link without a project, a case that
         ``full_clean()`` reports on the ``project`` field itself.
+        """
+        super().clean()
+        if self.task_id is None or self.project_id is None:
+            return
+        same_project = Task.objects.filter(
+            pk=self.task_id, project_id=self.project_id
+        ).exists()
+        if not same_project:
+            raise ValidationError({"task": TASK_OTHER_PROJECT_MESSAGE})
+
+
+class SupplyStatus(models.TextChoices):
+    """Purchase state of a supply; ``RECEIVED`` and ``TAKEN_FROM_STOCK`` are acquired."""
+
+    TO_BUY = "TO_BUY", "À acheter"
+    ORDERED = "ORDERED", "Commandé"
+    RECEIVED = "RECEIVED", "Reçu"
+    TAKEN_FROM_STOCK = "TAKEN_FROM_STOCK", "Pris dans le stock"
+
+
+class SupplyItem(models.Model):
+    """A supply needed by a project, bought or taken from the inventory.
+
+    Create supplies through ``create_supply()``, which fills ``project`` from
+    ``task`` and ``name`` from ``inventory_item``: the model fills nothing itself.
+    ``inventory_item`` is referenced by a string, so this module does not import
+    the inventory models; ``SET_NULL`` keeps the supply if the item is deleted.
+    ``quantity > 0`` and unit prices ``NULL`` or ``>= 0`` are checked by the field
+    validators and, for writes that skip ``full_clean()``, by ``CHECK`` constraints.
+    """
+
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="supplies", verbose_name="projet"
+    )
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="supplies",
+        verbose_name="tâche",
+    )
+    inventory_item = models.ForeignKey(
+        "inventory.InventoryItem",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="project_supplies",
+        verbose_name="article d'inventaire",
+    )
+    name = models.CharField("nom", max_length=200)
+    quantity = models.DecimalField(
+        "quantité",
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[
+            MinValueValidator(Decimal("0.01"), message=QUANTITY_NOT_POSITIVE_MESSAGE)
+        ],
+    )
+    unit = models.CharField("unité", max_length=30, blank=True)
+    estimated_unit_price = models.DecimalField(
+        "prix unitaire estimé",
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[
+            MinValueValidator(Decimal("0.00"), message=UNIT_PRICE_NEGATIVE_MESSAGE)
+        ],
+    )
+    actual_unit_price = models.DecimalField(
+        "prix unitaire réel",
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[
+            MinValueValidator(Decimal("0.00"), message=UNIT_PRICE_NEGATIVE_MESSAGE)
+        ],
+    )
+    status = models.CharField(
+        "statut", max_length=20, choices=SupplyStatus, default=SupplyStatus.TO_BUY
+    )
+    supplier_name = models.CharField("fournisseur", max_length=120, blank=True)
+    supplier_url = models.URLField("lien du fournisseur", max_length=500, blank=True)
+    notes = models.TextField("notes", blank=True)
+    created_at = models.DateTimeField("créée le", auto_now_add=True)
+    updated_at = models.DateTimeField("modifiée le", auto_now=True)
+
+    class Meta:
+        verbose_name = "fourniture"
+        verbose_name_plural = "fournitures"
+        # Views sort supplies themselves (ticket 017).
+        ordering = ["pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(quantity__gt=Decimal("0")),
+                name="supplyitem_quantity_positive",
+                violation_error_message=QUANTITY_NOT_POSITIVE_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=Q(estimated_unit_price__gte=Decimal("0.00"))
+                | Q(estimated_unit_price__isnull=True),
+                name="supplyitem_estimated_unit_price_not_negative",
+                violation_error_message=UNIT_PRICE_NEGATIVE_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=Q(actual_unit_price__gte=Decimal("0.00"))
+                | Q(actual_unit_price__isnull=True),
+                name="supplyitem_actual_unit_price_not_negative",
+                violation_error_message=UNIT_PRICE_NEGATIVE_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+    def clean(self) -> None:
+        """Refuse a task that belongs to another project (rule of ``ExternalLink``).
+
+        Identifiers are tested: ``self.project`` raises ``RelatedObjectDoesNotExist``
+        on a supply without a project, which ``full_clean()`` reports on the
+        ``project`` field itself.
         """
         super().clean()
         if self.task_id is None or self.project_id is None:
