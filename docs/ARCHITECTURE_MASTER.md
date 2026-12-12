@@ -336,11 +336,12 @@ au stock `inventory` et ressources documentaires via `documents`.
   unique), `category` (`ForeignKey(ProjectCategory)`, on_delete=`PROTECT`), `status`
   (`IDEA`, `ACTIVE`, `PAUSED`, `DONE`, `ARCHIVED`, default=`ACTIVE`), `description`,
   `next_action` (`CharField(max_length=255)`, blank=`True`), `budget_limit`
-  (`DecimalField(10, 2)`, null=`True`, blank=`True`), `target_date` (`DateField`,
+  (`DecimalField(10, 2)`, null=`True`, blank=`True`, `>= 0` par `MinValueValidator(0)` et
+  contrainte `CHECK`, `0` accepté), `target_date` (`DateField`,
   null=`True`, blank=`True`), `documents` (`ManyToManyField("documents.Document")`,
   blank=`True`, related_name=`"projects"`), `created_at`, `updated_at`.
 * **`ProjectMembership`** : `project` (`ForeignKey(Project)`, CASCADE,
-  related_name=`"memberships"`), `user` (`ForeignKey(settings.AUTH_USER_MODEL)`, CASCADE,
+  related_name=`"memberships"`), `user` (`ForeignKey(settings.AUTH_USER_MODEL)`, PROTECT,
   related_name=`"project_memberships"`), `role` (`OWNER`, `EDITOR`, `VIEWER`,
   default=`EDITOR`), `joined_at`. Contrainte `UniqueConstraint(fields=["project", "user"])`.
   Création d'un `Project` -> créateur ajouté automatiquement en `OWNER`. Interdiction de
@@ -348,15 +349,19 @@ au stock `inventory` et ressources documentaires via `documents`.
 * **`Task`** : `project` (`ForeignKey(Project)`, CASCADE, related_name=`"tasks"`), `title`
   (`CharField(max_length=200)`), `description`, `status` (`TODO`, `IN_PROGRESS`, `WAITING`,
   `DONE`, default=`TODO`), `priority` (`LOW`, `MEDIUM`, `HIGH`, default=`MEDIUM`),
-  `duration_bucket` (`15M`, `30M`, `1H`, `2H_PLUS`, default=`30M`), `energy_level` (`LOW`,
-  `MEDIUM`, `HIGH`, default=`MEDIUM`), `assignee` (`ForeignKey(User)`, null=`True`,
+  `duration_bucket` (valeurs `15M`, `30M`, `1H`, `2H_PLUS`, default=`30M` ; noms de membres
+  `MIN_15`, `MIN_30`, `HOUR_1`, `HOURS_2_PLUS`, une valeur commençant par un chiffre n'étant
+  pas un identifiant Python), `energy_level` (`LOW`, `MEDIUM`, `HIGH`, default=`MEDIUM` ;
+  classe de choix distincte de celle de `priority`), `assignee` (`ForeignKey(User)`, null=`True`,
   blank=`True`, SET_NULL, related_name=`"assigned_tasks"`), `waiting_reason`
   (`CharField(max_length=255)`, blank=`True`), `due_date` (`DateField`, null=`True`,
   blank=`True`), `completed_at` (`DateTimeField`, null=`True`, blank=`True` — renseigné
   automatiquement à `DONE`, remis à `None` si réouverte), `documents`
   (`ManyToManyField("documents.Document")`, blank=`True`, related_name=`"tasks"`),
-  `created_at`, `updated_at`. **Validation `clean()`** : si `assignee` est renseigné, il doit
-  être membre du `project`.
+  `created_at`, `updated_at`. Tri par défaut `["pk"]` (les vues trient elles-mêmes).
+  `completed_at` est géré dans `save()` : un `QuerySet.update(status=...)` le contourne, les
+  changements de statut passent donc par `save()`. **Validation `clean()`** : si `assignee`
+  est renseigné, il doit être membre du `project`.
 * **`SessionLog`** : `project` (`ForeignKey(Project)`, CASCADE,
   related_name=`"session_logs"`), `author` (`ForeignKey(User)`, PROTECT), `date`
   (`DateField`, default=`timezone.localdate`), `duration_minutes`
@@ -520,15 +525,16 @@ Les quatre points relevés à l'import (liaison `Transaction.documents`, `svg`, 
 période partagé, fichiers orphelins) ont été tranchés le 2026-12-08 : voir le journal
 (section 11) et celui de `docs/SPEC.md`.
 
-Relevés à la revue du ticket 009 (2026-12-12), **à trancher au ticket 011** (qui ajoute déjà
-une migration à `projects`) :
+Les points n° 1 (`ProjectMembership.user` en `CASCADE`) et n° 2 (`budget_limit` négatif),
+relevés à la revue du ticket 009, ont été tranchés le 2026-12-12 et seront appliqués par le
+ticket 011 : voir le journal (section 11) et la section 8.1.
 
-1. **`ProjectMembership.user` en `CASCADE`** (section 8.1) : supprimer un utilisateur qui
-   est le dernier `OWNER` d'un projet laisse ce projet sans propriétaire, hors du contrôle des
-   services. Piste : `PROTECT`, comme `HouseholdMember.user` ; dans un foyer de deux
-   personnes, on désactive un compte plutôt que de le supprimer.
-2. **`Project.budget_limit` accepte une valeur négative** (section 8.1). Piste :
-   `MinValueValidator(0)` et contrainte `CHECK`, comme les quantités d'`inventory`.
+3. **Responsable d'une tâche qui quitte le projet** (relevé à la relecture du ticket 011,
+   2026-12-12) : `remove_member` ne touche pas aux tâches, et `Task.assignee` désigne alors
+   un non-membre ; `Task.clean()` refusera ensuite tout enregistrement de la tâche tant que le
+   responsable n'est pas changé. Pistes : vider `assignee` des tâches du projet dans
+   `remove_member` (même `atomic()`), ou refuser le retrait tant que des tâches lui sont
+   assignées. **À trancher avant le ticket 016** (admin des tâches).
 
 ---
 
@@ -565,3 +571,7 @@ une migration à `projects`) :
 | 2026-12-12 | Section 8.2 : **permissions Django et rôles combinés (ET)** ; `permissions.py` ne lit que les rôles (ni permission Django, ni `is_staff`) ; fonctions **`get_role`, `can_view_project` et `can_delete_project` ajoutées** ; ordre inactif → superuser → rôle | Comportement déjà suivi par `budget` et `inventory` (menu et tableaux de bord filtrés par permission Django) et naturel pour l'admin ; un non-membre n'a aucun accès même avec `view_project` ; `has_view_permission(obj)` et la suppression (réservée à l'`OWNER`) ont chacune leur fonction, sans dépendre d'une coïncidence avec `can_manage_members` |
 | 2026-12-12 | Section 8.3 : retraits et changements de rôle de `ProjectMembershipInline` par les services | La protection du dernier `OWNER` ne vit que dans `services/projects.py` (ticket 009) |
 | 2026-12-12 | Section 10 : titre « (à trancher avant ou pendant le développement de `documents`) » retiré, phrase « Aucun point ouvert » remplacée par deux points ouverts (`ProjectMembership.user` en `CASCADE`, `budget_limit` négatif), à trancher au ticket 011 | Relevés à la revue du ticket 009 ; ils changent des modèles, hors du ticket 010 |
+| 2026-12-12 | Point ouvert n° 1 tranché : **`ProjectMembership.user` en `PROTECT`** (section 8.1), ticket 011 | Comme `HouseholdMember.user` : supprimer un compte ne doit jamais laisser un projet sans `OWNER` ; dans un foyer de deux personnes, on désactive un compte ou on le retire d'abord par `remove_member` |
+| 2026-12-12 | Point ouvert n° 2 tranché : **`Project.budget_limit >= 0`** par `MinValueValidator(0)` et contrainte `CHECK` (`NULL` = pas de budget, `0` accepté), un seul message (section 8.1), ticket 011 | Même règle que les quantités d'`inventory` ; un budget négatif n'a pas de sens et fausserait `budget_remaining` / `is_over_budget` (ticket 013) |
+| 2026-12-12 | Section 8.1 : noms des membres de `duration_bucket` (`MIN_15`…), `priority` et `energy_level` en classes de choix distinctes, tri par défaut de `Task` `["pk"]`, `completed_at` géré dans `save()` (jamais `QuerySet.update()`) | Relecture du brouillon du ticket 011 : `15M` n'est pas un identifiant Python ; libellés français différents (« Basse » / « Faible ») ; les vues des tickets 016 et 018 trient elles-mêmes ; un `update()` n'appelle pas `save()` |
+| 2026-12-12 | Section 10 : points n° 1 et 2 remplacés par un renvoi au journal ; **point n° 3 ajouté** (responsable d'une tâche retiré du projet), à trancher avant le ticket 016 | Points tranchés ; le n° 3 apparaît avec `Task.assignee` et touche `remove_member` |
