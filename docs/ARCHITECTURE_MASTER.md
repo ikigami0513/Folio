@@ -536,7 +536,8 @@ au stock `inventory` et ressources documentaires via `documents`.
   « Nouveau virement interne ». Chaque entrée n'est montrée qu'aux utilisateurs qui peuvent
   ouvrir sa page. Groupe 4 en place depuis le 2026-12-11 : Articles, Inventaires, Catégories
   d'articles. Groupe 5 en place depuis le 2026-12-12 (ticket 015) : Projets, Catégories de
-  projets, Types de liens.
+  projets, Types de liens ; Tâches, Journal de séances, Décisions et Liens externes ajoutés
+  après Projets le 2026-12-13 (ticket 016).
 * **Dashboard modulaire (`UNFOLD["DASHBOARD_CALLBACK"]`)** : assemble
   `get_budget_dashboard_context(request)`, puis à terme
   `get_inventory_dashboard_context(request)` et `get_projects_dashboard_context(request)`

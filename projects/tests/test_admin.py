@@ -509,7 +509,24 @@ class ReferenceAdminTests(TestCase):
 
 
 class SidebarProjectsGroupTests(TestCase):
-    TITLES = ["Projets", "Catégories de projets", "Types de liens"]
+    TITLES = [
+        "Projets",
+        "Tâches",
+        "Journal de séances",
+        "Décisions",
+        "Liens externes",
+        "Catégories de projets",
+        "Types de liens",
+    ]
+    VIEW_PERMS = (
+        "view_project",
+        "view_task",
+        "view_sessionlog",
+        "view_projectdecision",
+        "view_externallink",
+        "view_projectcategory",
+        "view_linktype",
+    )
 
     @staticmethod
     def entries(response) -> dict[str, dict]:
@@ -521,9 +538,7 @@ class SidebarProjectsGroupTests(TestCase):
         return {item["title"]: item for item in group["items"]}
 
     def test_entries_shown_with_permissions(self) -> None:
-        self.client.force_login(
-            staff("alice", "view_project", "view_projectcategory", "view_linktype")
-        )
+        self.client.force_login(staff("alice", *self.VIEW_PERMS))
         entries = self.entries(self.client.get(reverse("admin:index")))
         self.assertEqual(list(entries), self.TITLES)
         for title, entry in entries.items():
@@ -539,9 +554,7 @@ class SidebarProjectsGroupTests(TestCase):
                 self.assertFalse(entries[title]["has_permission"])
 
     def test_only_the_current_entry_is_active(self) -> None:
-        self.client.force_login(
-            staff("alice", "view_project", "view_projectcategory", "view_linktype")
-        )
+        self.client.force_login(staff("alice", *self.VIEW_PERMS))
         for title, entry in self.entries(self.client.get(reverse("admin:index"))).items():
             with self.subTest(page=title):
                 on_page = self.entries(self.client.get(entry["link"]))

@@ -60,7 +60,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 - [x] **015 — `projects-admin-core`** (A) : `ProjectCategoryAdmin`, `LinkTypeAdmin`, `ProjectAdmin` et ses membres,
   cloisonnés par permission ; groupe « Projets & Chantiers » du menu latéral ; `remove_member()`
   vide le responsable des tâches du membre retiré (point ouvert n° 3 tranché le 2026-12-12).
-- [ ] **016 — `projects-admin-tasks`** (A) : `TaskAdmin` et actions de statut, `SessionLogAdmin`,
+- [x] **016 — `projects-admin-tasks`** (A) : `TaskAdmin` et actions de statut, `SessionLogAdmin`,
   `ProjectDecisionAdmin`, `ExternalLinkAdmin` (et liens en ligne sur le projet), cloisonnés.
 - [ ] **017 — `projects-admin-supplies`** (A) : `SupplyItemAdmin`, stock disponible, actions
   « Prélever dans l'inventaire », « Commandé », « Reçu » ; colonne « budget fournitures » de
