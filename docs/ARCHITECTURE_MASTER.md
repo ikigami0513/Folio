@@ -557,14 +557,16 @@ au stock `inventory` et ressources documentaires via `documents`.
 
   Callback en place depuis le 2026-12-09 : `config/dashboard.py` (`dashboard_callback`), seul
   module de `config/` qui importe une app, puisqu'il les assemble. Onglets Finances /
-  Inventaire en place depuis le 2026-12-11 (ticket 007).
+  Inventaire en place depuis le 2026-12-11 (ticket 007), onglet Projets depuis le 2026-12-13
+  (ticket 019).
 
   Onglets (décidé le 2026-12-11) : **choisis par le serveur** (`?tab=<nom>`), une seule partie
   rendue par page, sans JavaScript. `config/dashboard.py` assemble les parties, puis construit
   `tabs_list` (un onglet par partie présente dans le contexte, donc déjà filtrée par les
   permissions de chaque app) et `active_tab` ; `?tab=` absent, inconnu ou sans droit → premier
   onglet disponible (Finances s'il existe). Chaque lien d'onglet garde la requête en cours et ne
-  change que `tab` (`?period=` et `?inventory=` conservés). Rendu par le gabarit
+  change que `tab` (`?period=`, `?inventory=`, `?duration=`, `?energy=` et `?mine=`
+  conservés). Rendu par le gabarit
   `unfold/helpers/tab_list.html` d'Unfold (gabarit interne, version bornée `<0.113`) ; aucune
   partie → tableau de bord par défaut d'Unfold. Un formulaire GET d'une partie autre que la
   première porte un champ caché `tab` ; ceux des Finances, onglet par défaut, n'en ont pas

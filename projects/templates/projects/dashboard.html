@@ -94,7 +94,7 @@ says so. On a card, every figure worth None is left out.
 
             {% if dashboard.invalid_filters %}
                 <div class="mb-2">
-                    {% with names=dashboard.invalid_filters|join:", " %}
+                    {% with names=dashboard.invalid_filters|filter_labels %}
                         {% include "unfold/helpers/messages/warning.html" with message="Valeur de filtre inconnue, filtre ignoré : "|add:names %}
                     {% endwith %}
                 </div>

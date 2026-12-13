@@ -313,7 +313,7 @@ class ProjectsFiltersTests(ProjectsDataMixin):
 
     def test_unknown_value_is_reported_and_ignored(self) -> None:
         response = self.page(tab="projects", duration="3J", mine="oui")
-        self.assertContains(response, f"{INVALID_FILTER_TEXT}, filtre ignoré : duration, mine")
+        self.assertContains(response, f"{INVALID_FILTER_TEXT}, filtre ignoré : durée, mes tâches")
         self.assertContains(response, "Tâche rapide fictive")
         self.assertContains(response, "Tâche longue fictive")
         self.assertContains(response, UNCHECKED_MINE, html=True)
