@@ -479,7 +479,8 @@ au stock `inventory` et ressources documentaires via `documents`.
 * **`ProjectAdmin`** : colonnes nom, catégorie, statut (badge), `next_action`, tâches
   ouvertes (statut autre que `DONE`, par `annotate(Count(..., filter=...))`, ticket 015),
   budget fournitures (`grand_total / budget_limit`, ticket 017 : `project_supply_totals` par
-  ligne ferait une requête par projet) ; inlines
+  ligne ferait une requête par projet ; fournitures lues par `prefetch_related("supplies")`
+  et sommées en Python par `line_total`, jamais par une somme SQL) ; inlines
   `ProjectMembershipInline` (éditable par `OWNER` uniquement) et `ExternalLinkInline` ;
   `autocomplete_fields = ["documents"]`. Les changements de rôle et les retraits de
   `ProjectMembershipInline` passent par `change_member_role()` / `remove_member()` (dans
@@ -494,10 +495,17 @@ au stock `inventory` et ressources documentaires via `documents`.
   (lien cliquable), total calculé ; actions en masse **« Prélever dans l'inventaire
   (Stock) »**, **« Marquer comme Commandé »**, **« Marquer comme Reçu »**. Le champ `status`
   du formulaire ne propose pas `TAKEN_FROM_STOCK` et passe en lecture seule une fois ce
-  statut atteint ; les deux actions « Marquer comme… » ignorent ces lignes avec un
-  avertissement (section 8.2).
+  statut atteint, comme `inventory_item` (le prélèvement enregistré désigne cet article) ;
+  les deux actions « Marquer comme… » ignorent ces lignes avec un avertissement (section
+  8.2). L'action « Prélever » exige en plus `inventory.change_inventoryitem` : elle écrit
+  un mouvement de stock dans `inventory` (même motif que `has_attach_permission` de
+  `budget`, qui exige les permissions des deux apps).
 * **`SessionLogAdmin`**, **`ProjectDecisionAdmin`**, **`ExternalLinkAdmin`**,
   **`ProjectCategoryAdmin`**, **`LinkTypeAdmin`**.
+* **Objets rattachés à un projet** (`Task`, `SessionLog`, `ProjectDecision`, `ExternalLink`,
+  `SupplyItem`) : `project` en lecture seule dès que l'objet existe (ticket 017). Déplacer
+  une tâche laisserait ses liens et fournitures dans l'ancien projet, sans que leur
+  `clean()` soit rejoué.
 * **Section Dashboard Projets (4 blocs)** :
   1. Cartes **« Projets actifs »** (`ACTIVE`) : catégorie, `next_action`, dernière session,
      progression `X / Y`, alerte `is_over_budget` ou fournitures `TO_BUY`.
@@ -622,3 +630,6 @@ Le point n° 3 (responsable d'une tâche qui quitte le projet), relevé à la re
 | 2026-12-12 | Sections 8.2 et 8.3 : **`TAKEN_FROM_STOCK` réservé à `consume_supply_from_inventory()`** (option B) : `create_supply()` le refuse (`TAKEN_FROM_STOCK_RESERVED_MESSAGE`, ticket 014), le formulaire d'admin ne le propose pas et le verrouille une fois atteint, les actions « Marquer comme… » ignorent ces lignes (ticket 017) ; article inactif prélevable | Relevé à la revue du ticket 013 : posé à la main, le statut laisserait le stock inchangé et ferait refuser le prélèvement ; le retirer à la main laisserait un stock baissé sans fourniture prélevée. Un stock non suivi se note en `RECEIVED` à `0.00` (même total) |
 | 2026-12-12 | Point ouvert n° 3 tranché (piste A) : **`remove_member()` vide `assignee` des tâches du projet confiées au membre retiré**, dans le même `atomic()` (section 8.1), appliqué par le ticket 015 ; section 10 : point remplacé par un renvoi au journal. Texte supprimé de la section 10 : « `remove_member` ne touche pas aux tâches, et `Task.assignee` désigne alors un non-membre ; `Task.clean()` refusera ensuite tout enregistrement de la tâche tant que le responsable n'est pas changé. Pistes : vider `assignee` des tâches du projet dans `remove_member` (même `atomic()`), ou refuser le retrait tant que des tâches lui sont assignées. À trancher avant le ticket 016 » | Décision avancée du ticket 016 au ticket 015 à la revue du ticket 014 : l'inline des adhésions (015) rend `remove_member` accessible depuis l'interface. `assignee` est déjà facultatif (`SET_NULL`) : une tâche sans responsable reste valide et visible, alors qu'un refus de retrait obligerait à réaffecter chaque tâche d'abord, une gêne pour un foyer de deux personnes |
 | 2026-12-12 | Section 8.3 : colonne **« tâches ouvertes »** de `ProjectAdmin` (statut autre que `DONE`) au ticket 015, colonne **« budget fournitures »** au ticket 017 | Revue du brouillon du ticket 015 : le compte se fait par une annotation (nombre de requêtes constant) ; les totaux de fournitures, calculés en Python par `project_supply_totals`, coûteraient une requête par projet et seront regroupés avec l'admin des fournitures |
+| 2026-12-13 | Section 8.3 : **`project` en lecture seule à la modification** des objets rattachés à un projet (`ProjectChildAdminMixin`), appliqué par le ticket 017 | Relevé à la revue du ticket 016 : un `EDITOR` de deux projets pouvait déplacer une tâche, et ses `ExternalLink` (puis `SupplyItem`) pointaient alors vers une tâche d'un autre projet, ce que leur `clean()` interdit, sans message |
+| 2026-12-13 | Section 8.3 : **« Prélever dans l'inventaire » exige aussi `inventory.change_inventoryitem`** ; **`inventory_item` en lecture seule** une fois la fourniture `TAKEN_FROM_STOCK` (`quantity` reste modifiable). Choix de l'auteur à la revue du ticket 016 | L'action écrit un mouvement de stock dans une autre app : les permissions des deux apps, comme pour les justificatifs de `budget`. Changer d'article après le prélèvement ferait désigner à la fourniture un article dont le stock n'a pas baissé |
+| 2026-12-13 | Section 8.3 : colonne **« budget fournitures »** calculée en Python (`prefetch_related("supplies")` puis `line_total`), pas par une annotation SQL | Relecture du brouillon du ticket 017 : sous SQLite, une somme SQL de `quantity × prix` passe par des flottants, et l'arrondi ligne par ligne de `line_total` n'y est pas reproductible ; une requête de plus, fixe, garde le nombre de requêtes constant |
