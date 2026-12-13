@@ -20,6 +20,8 @@ part, Unfold's default dashboard is shown.
             {% include "budget/dashboard.html" with dashboard=budget_dashboard %}
         {% elif active_tab == "inventory" %}
             {% include "inventory/dashboard.html" with dashboard=inventory_dashboard %}
+        {% elif active_tab == "projects" %}
+            {% include "projects/dashboard.html" with dashboard=projects_dashboard %}
         {% endif %}
     {% else %}
         {% include "unfold/helpers/dashboard_default.html" %}

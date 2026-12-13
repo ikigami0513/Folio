@@ -19,7 +19,6 @@ relation, the stock is changed by the supplies service.
 """
 import logging
 from collections.abc import Iterable
-from decimal import Decimal
 from typing import Any
 
 from django.contrib import admin, messages
@@ -27,11 +26,12 @@ from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied, Validatio
 from django.db.models import Count, ForeignKey, Q, QuerySet
 from django.forms import BaseInlineFormSet, ModelChoiceField, ModelForm
 from django.http import HttpRequest
-from django.utils.formats import localize, number_format
+from django.utils.formats import localize
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.decorators import display
 
+from projects.formatting import format_euros
 from projects.models import (
     ExternalLink,
     LinkType,
@@ -87,15 +87,6 @@ SUPPLY_BUDGET_BADGES: dict[str, str] = {
     # Any key outside Unfold's colours renders the neutral grey badge.
     "none": "default",
 }
-
-
-def format_euros(amount: Decimal) -> str:
-    """French amount with two decimals and a non-breaking space: ``1 234,50 €``.
-
-    Local to ``projects``: the same rule as ``budget/formatting.py``, which this
-    app may not import (dependency graph, guarded by ``test_models.py``).
-    """
-    return f"{number_format(amount, decimal_pos=2)} €"
 
 
 @admin.register(ProjectCategory)

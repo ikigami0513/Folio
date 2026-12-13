@@ -1,0 +1,207 @@
+{% load unfold projects_format projects_dashboard %}
+{% comment %}
+Projects part of the admin home page (docs/ARCHITECTURE_MASTER.md section 8.3).
+Context: "dashboard", a projects.services.dashboard.ProjectsDashboard. Read only.
+
+A block worth None (missing permission) is not rendered at all; an empty block
+says so. On a card, every figure worth None is left out.
+{% endcomment %}
+{% duration_choices as durations %}
+{% energy_choices as energies %}
+
+<div class="flex flex-col gap-8">
+
+    <h2 class="font-semibold text-2xl text-important">Projets actifs</h2>
+
+    {# 1. Active project cards. #}
+    {% if dashboard.active_projects %}
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-3">
+            {% for card in dashboard.active_projects %}
+                {% with project=card.project %}
+                    {% component "unfold/components/card.html" %}
+                        <h3 class="font-semibold text-important"><a class="text-primary-600 underline dark:text-primary-500" href="{% url 'admin:projects_project_change' project.pk %}">{{ project.name }}</a></h3>
+                        <p class="text-sm text-subtle">{{ project.category }}</p>
+                        {% if project.next_action %}
+                            <p class="mt-2 text-sm">Prochaine action : {{ project.next_action }}</p>
+                        {% endif %}
+                        <div class="flex flex-row flex-wrap gap-2 items-center mt-2 text-sm">
+                            {% if card.total_tasks is not None %}
+                                <span class="tabular-nums">Tâches terminées : {{ card.done_tasks }} / {{ card.total_tasks }}</span>
+                            {% endif %}
+                            {% if card.last_session_date %}
+                                <span>Dernière séance : {{ card.last_session_date|date:"d/m/Y" }}</span>
+                            {% endif %}
+                        </div>
+                        {% if card.supply_total is not None %}
+                            <div class="flex flex-row flex-wrap gap-2 items-center mt-2 text-sm">
+                                {# "add" only joins strings: amounts and counts are formatted first. #}
+                                {% with total=card.supply_total|euros %}
+                                    {% if card.is_over_budget %}
+                                        {% with limit=project.budget_limit|euros %}
+                                            {% include "unfold/helpers/label.html" with variant="danger" text="Budget dépassé : "|add:total|add:" / "|add:limit %}
+                                        {% endwith %}
+                                    {% elif card.is_over_budget is not None %}
+                                        <span class="tabular-nums">Fournitures : {{ total }} / {{ project.budget_limit|euros }}</span>
+                                    {% else %}
+                                        <span class="tabular-nums">Fournitures : {{ total }}</span>
+                                    {% endif %}
+                                {% endwith %}
+                                {% if card.to_buy_count %}
+                                    {% with count=card.to_buy_count|stringformat:"d" %}
+                                        {% include "unfold/helpers/label.html" with variant="warning" text="À acheter : "|add:count %}
+                                    {% endwith %}
+                                {% endif %}
+                            </div>
+                        {% endif %}
+                    {% endcomponent %}
+                {% endwith %}
+            {% endfor %}
+        </div>
+    {% else %}
+        <p class="text-sm text-subtle">Rien à suivre : aucun projet actif.</p>
+    {% endif %}
+
+    {# 2. What to do now: GET filters, the tab kept so the page stays on Projects. #}
+    {% if dashboard.next_tasks is not None %}
+        <section>
+            <div class="flex flex-col gap-4 justify-between mb-2 md:flex-row md:items-center">
+                <h3 class="font-semibold text-important">Que faire maintenant ?</h3>
+                <form method="get" class="flex flex-row flex-wrap gap-2 items-center">
+                    <input type="hidden" name="tab" value="projects">
+                    <select name="duration" aria-label="Durée"
+                            class="bg-white border border-base-200 font-medium px-3 py-2 rounded-default shadow-xs text-sm dark:bg-base-900 dark:border-base-700 dark:scheme-dark">
+                        <option value="">Toutes les durées</option>
+                        {% for value, label in durations %}
+                            <option value="{{ value }}"{% if dashboard.filters.duration == value %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <select name="energy" aria-label="Énergie"
+                            class="bg-white border border-base-200 font-medium px-3 py-2 rounded-default shadow-xs text-sm dark:bg-base-900 dark:border-base-700 dark:scheme-dark">
+                        <option value="">Toutes les énergies</option>
+                        {% for value, label in energies %}
+                            <option value="{{ value }}"{% if dashboard.filters.energy == value %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <label class="flex flex-row gap-2 items-center text-sm">
+                        <input type="checkbox" name="mine" value="1"{% if dashboard.filters.mine %} checked{% endif %}>
+                        Mes tâches
+                    </label>
+                    {% component "unfold/components/button.html" with submit=1 %}
+                        Filtrer
+                    {% endcomponent %}
+                </form>
+            </div>
+
+            {% if dashboard.invalid_filters %}
+                <div class="mb-2">
+                    {% with names=dashboard.invalid_filters|join:", " %}
+                        {% include "unfold/helpers/messages/warning.html" with message="Valeur de filtre inconnue, filtre ignoré : "|add:names %}
+                    {% endwith %}
+                </div>
+            {% endif %}
+
+            <div class="bg-white border border-base-200 overflow-x-auto rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+                <table class="text-sm w-full">
+                    <thead>
+                        <tr class="bg-base-50 dark:bg-white/[.02]">
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Tâche</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Projet</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Priorité</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Durée</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Énergie</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Échéance</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Responsable</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for task in dashboard.next_tasks %}
+                            <tr>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800"><a class="text-primary-600 underline dark:text-primary-500" href="{% url 'admin:projects_task_change' task.pk %}">{{ task.title }}</a></td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ task.project.name }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 whitespace-nowrap dark:border-base-800">{{ task.get_priority_display }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 whitespace-nowrap dark:border-base-800">{{ task.get_duration_bucket_display }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 whitespace-nowrap dark:border-base-800">{{ task.get_energy_level_display }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums whitespace-nowrap dark:border-base-800">{{ task.due_date|date:"d/m/Y"|default:"—" }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ task.assignee|default:"—" }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr><td colspan="100" class="border-t border-base-200 px-3 py-2 text-subtle dark:border-base-800">Rien à faire avec ces filtres.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% endif %}
+
+    {# 3. Supplies to buy, and whether the linked inventory item already covers them. #}
+    {% if dashboard.supplies_to_buy is not None %}
+        <section>
+            <h3 class="font-semibold mb-2 text-important">Courses &amp; fournitures à acheter</h3>
+            <div class="bg-white border border-base-200 overflow-x-auto rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+                <table class="text-sm w-full">
+                    <thead>
+                        <tr class="bg-base-50 dark:bg-white/[.02]">
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Fourniture</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Projet</th>
+                            <th class="font-semibold px-3 py-2 text-right whitespace-nowrap">Quantité</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Inventaire</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in dashboard.supplies_to_buy %}
+                            {% with supply=row.supply %}
+                                <tr>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800"><a class="text-primary-600 underline dark:text-primary-500" href="{% url 'admin:projects_supplyitem_change' supply.pk %}">{{ supply.name }}</a></td>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ supply.project.name }}</td>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 tabular-nums text-right whitespace-nowrap dark:border-base-800">{{ supply.quantity|floatformat:"-2" }} {{ supply.unit }}</td>
+                                    <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">
+                                        {% if row.in_stock is None %}
+                                            —
+                                        {% elif row.in_stock %}
+                                            {% include "unfold/helpers/label.html" with variant="success" text="Déjà en stock" %}
+                                        {% else %}
+                                            {% include "unfold/helpers/label.html" with variant="warning" text="Stock insuffisant" %}
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endwith %}
+                        {% empty %}
+                            <tr><td colspan="100" class="border-t border-base-200 px-3 py-2 text-subtle dark:border-base-800">Rien à acheter.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% endif %}
+
+    {# 4. Waiting tasks, with their reason. #}
+    {% if dashboard.waiting_tasks is not None %}
+        <section>
+            <h3 class="font-semibold mb-2 text-important">En attente</h3>
+            <div class="bg-white border border-base-200 overflow-x-auto rounded-default shadow-xs dark:bg-base-900 dark:border-base-800">
+                <table class="text-sm w-full">
+                    <thead>
+                        <tr class="bg-base-50 dark:bg-white/[.02]">
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Tâche</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Projet</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Motif d'attente</th>
+                            <th class="font-semibold px-3 py-2 text-left whitespace-nowrap">Responsable</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for task in dashboard.waiting_tasks %}
+                            <tr>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800"><a class="text-primary-600 underline dark:text-primary-500" href="{% url 'admin:projects_task_change' task.pk %}">{{ task.title }}</a></td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ task.project.name }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ task.waiting_reason|default:"—" }}</td>
+                                <td class="align-middle border-t border-base-200 px-3 py-2 dark:border-base-800">{{ task.assignee|default:"—" }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr><td colspan="100" class="border-t border-base-200 px-3 py-2 text-subtle dark:border-base-800">Rien en attente.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% endif %}
+</div>

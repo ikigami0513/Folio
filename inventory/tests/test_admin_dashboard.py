@@ -66,9 +66,11 @@ class AdminDashboardMixin(TestCase):
 
 
 class DashboardTabsTests(AdminDashboardMixin):
-    def test_superuser_sees_both_tabs_finances_first(self) -> None:
+    def test_superuser_sees_every_tab_finances_first(self) -> None:
         response = self.page()
-        self.assertEqual(self.tabs(response), [("Finances", True), ("Inventaire", False)])
+        self.assertEqual(
+            self.tabs(response), [("Finances", True), ("Inventaire", False), ("Projets", False)]
+        )
         self.assertEqual(response.context["active_tab"], "finances")
         self.assertTemplateUsed(response, BUDGET_TEMPLATE)
         self.assertTemplateNotUsed(response, INVENTORY_TEMPLATE)
@@ -77,7 +79,9 @@ class DashboardTabsTests(AdminDashboardMixin):
 
     def test_inventory_tab(self) -> None:
         response = self.page(tab="inventory")
-        self.assertEqual(self.tabs(response), [("Finances", False), ("Inventaire", True)])
+        self.assertEqual(
+            self.tabs(response), [("Finances", False), ("Inventaire", True), ("Projets", False)]
+        )
         self.assertTemplateUsed(response, INVENTORY_TEMPLATE)
         self.assertTemplateNotUsed(response, BUDGET_TEMPLATE)
         self.assertContains(response, INVENTORY_ONLY_TEXT)
@@ -112,7 +116,9 @@ class DashboardTabsTests(AdminDashboardMixin):
     def test_tab_links_keep_the_other_parameters(self) -> None:
         response = self.page(period="2026-11", inventory="atelier", tab="inventory")
         links = {tab["title"]: tab["link"] for tab in response.context["tabs_list"]}
-        for title, tab in (("Finances", "finances"), ("Inventaire", "inventory")):
+        for title, tab in (
+            ("Finances", "finances"), ("Inventaire", "inventory"), ("Projets", "projects")
+        ):
             with self.subTest(tab=tab):
                 self.assertEqual(
                     parse_qs(urlsplit(links[title]).query),

@@ -17,6 +17,7 @@ from django.http import HttpRequest
 
 from budget.dashboard import get_budget_dashboard_context
 from inventory.services.dashboard import get_inventory_dashboard_context
+from projects.services.dashboard import get_projects_dashboard_context
 
 TAB_PARAMETER = "tab"
 
@@ -34,13 +35,15 @@ class DashboardTab:
 TABS = (
     DashboardTab(name="finances", title="Finances", context_key="budget_dashboard"),
     DashboardTab(name="inventory", title="Inventaire", context_key="inventory_dashboard"),
+    DashboardTab(name="projects", title="Projets", context_key="projects_dashboard"),
 )
 
 
 def _tab_link(request: HttpRequest, name: str) -> str:
     """Query string of the current page with only ``tab`` changed.
 
-    The other parameters (``period``, ``inventory``) are kept, so switching tabs
+    The other parameters (``period``, ``inventory``, ``duration``, ``energy``,
+    ``mine``) are kept, so switching tabs
     and back never loses a choice. The template escapes the result.
     """
     query = request.GET.copy()
@@ -57,6 +60,7 @@ def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[st
     """
     context.update(get_budget_dashboard_context(request))
     context.update(get_inventory_dashboard_context(request))
+    context.update(get_projects_dashboard_context(request))
 
     available = [tab for tab in TABS if tab.context_key in context]
     if not available:

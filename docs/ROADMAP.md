@@ -67,7 +67,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   `ProjectAdmin` ; `project` figé à la modification des objets rattachés à un projet.
 - [x] **018 — `projects-dashboard-data`** (A) : `get_projects_dashboard_context()` (quatre blocs),
   limité aux projets accessibles, sans gabarit.
-- [ ] **019 — `projects-dashboard-tab`** (I) : onglet Projets du tableau de bord et filtres
+- [x] **019 — `projects-dashboard-tab`** (I) : onglet Projets du tableau de bord et filtres
   « Que faire maintenant ? ».
 - [ ] **020 — `projects-acceptance`** (I) : recette manuelle, dont le cloisonnement entre deux
   utilisateurs.
