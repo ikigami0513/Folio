@@ -69,5 +69,6 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
   limité aux projets accessibles, sans gabarit.
 - [x] **019 — `projects-dashboard-tab`** (A) : onglet Projets du tableau de bord et filtres
   « Que faire maintenant ? ».
-- [ ] **020 — `projects-acceptance`** (I) : recette manuelle, dont le cloisonnement entre deux
-  utilisateurs.
+- [x] **020 — `projects-acceptance`** (I) : recette manuelle, dont le cloisonnement entre deux
+  utilisateurs. Ignoré : pas de scénario écrit, essai directement au déploiement sur le home lab
+  (décision de l'auteur, 2026-12-13), tests automatisés verts.
