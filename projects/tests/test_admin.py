@@ -1,4 +1,7 @@
 """Admin of the projects: Django permission AND role on the project (section 8.2)."""
+from decimal import Decimal
+
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser, Permission
 from django.contrib.messages import get_messages
@@ -20,6 +23,7 @@ from projects.tests.factories import (
     make_link_type,
     make_membership,
     make_project,
+    make_supply,
     make_task,
     make_user,
 )
@@ -166,6 +170,7 @@ class ProjectListTests(ProjectAdminMixin, TestCase):
     def test_query_count_is_constant(self) -> None:
         self.client.force_login(self.alice)
         make_task(self.project)
+        make_supply(self.project, estimated_unit_price=Decimal("2.00"))
         self.client.get(CHANGELIST_URL)  # fills the one-off caches
         with CaptureQueriesContext(connection) as one_project:
             self.client.get(CHANGELIST_URL)
@@ -176,9 +181,70 @@ class ProjectListTests(ProjectAdminMixin, TestCase):
             make_membership(project, self.alice, ProjectRole.OWNER)
             make_task(project)
             make_task(project, status=TaskStatus.DONE)
+            make_supply(project, estimated_unit_price=Decimal("1.00"))
+            make_supply(project, actual_unit_price=Decimal("3.00"))
         self.assertEqual(len(self.listed()), 3)
         with self.assertNumQueries(expected):
             self.client.get(CHANGELIST_URL)
+
+
+class SupplyBudgetColumnTests(ProjectAdminMixin, TestCase):
+    """Column « Budget fournitures »: line totals summed in Python, never in SQL."""
+
+    def column(self) -> dict[int, tuple[str, str]]:
+        """Badge key and text of each listed project, from the prefetched supplies."""
+        self.client.force_login(self.alice)
+        model_admin = ProjectAdmin(Project, admin.site)
+        return {
+            project.pk: model_admin.supply_budget_display(project) for project in self.listed()
+        }
+
+    def test_total_alone_without_budget(self) -> None:
+        make_supply(self.project, quantity=Decimal("2.00"), estimated_unit_price=Decimal("10.25"))
+        self.assertEqual(self.column(), {self.project.pk: ("none", "20,50 €")})
+
+    def test_no_supply(self) -> None:
+        self.project.budget_limit = Decimal("100.00")
+        self.project.save()
+        self.assertEqual(
+            self.column(), {self.project.pk: ("within", "0,00 € / 100,00 €")}
+        )
+
+    def test_budget_exactly_spent_is_not_exceeded(self) -> None:
+        self.project.budget_limit = Decimal("20.00")
+        self.project.save()
+        make_supply(self.project, quantity=Decimal("2.00"), actual_unit_price=Decimal("10.00"))
+        self.assertEqual(
+            self.column(), {self.project.pk: ("within", "20,00 € / 20,00 €")}
+        )
+
+    def test_exceeded_budget(self) -> None:
+        self.project.budget_limit = Decimal("20.00")
+        self.project.save()
+        make_supply(self.project, quantity=Decimal("2.00"), actual_unit_price=Decimal("10.01"))
+        self.assertEqual(
+            self.column(), {self.project.pk: ("over", "20,02 € / 20,00 €")}
+        )
+
+    def test_each_line_rounded_before_the_sum(self) -> None:
+        # 0.33 × 0.05 = 0.0165 → 0.02 per line, 0.06 for three lines; the raw
+        # product summed then rounded would give 0.05.
+        self.project.budget_limit = Decimal("0.05")
+        self.project.save()
+        for _ in range(3):
+            make_supply(
+                self.project, quantity=Decimal("0.33"), estimated_unit_price=Decimal("0.05")
+            )
+        (key, text), = self.column().values()
+        self.assertEqual(key, "over")
+        self.assertEqual(str(text), "0,06 € / 0,05 €")
+
+    def test_column_rendered_in_the_list(self) -> None:
+        make_supply(self.project, quantity=Decimal("3.00"), estimated_unit_price=Decimal("1.50"))
+        self.client.force_login(self.alice)
+        response = self.client.get(CHANGELIST_URL)
+        self.assertContains(response, "Budget fournitures")
+        self.assertContains(response, "4,50 €")
 
 
 class ProjectAccessTests(ProjectAdminMixin, TestCase):
@@ -515,6 +581,7 @@ class SidebarProjectsGroupTests(TestCase):
         "Journal de séances",
         "Décisions",
         "Liens externes",
+        "Fournitures",
         "Catégories de projets",
         "Types de liens",
     ]
@@ -524,6 +591,7 @@ class SidebarProjectsGroupTests(TestCase):
         "view_sessionlog",
         "view_projectdecision",
         "view_externallink",
+        "view_supplyitem",
         "view_projectcategory",
         "view_linktype",
     )

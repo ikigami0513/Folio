@@ -7,20 +7,28 @@ the Django permission counts and ``get_queryset`` picks the projects the user
 may read. Projects and memberships are written through
 ``projects/services/projects.py``, which keeps at least one ``OWNER``.
 
-Objects attached to a project (tasks, sessions, decisions, links) follow the
-role on their **parent project** (``ProjectChildAdminMixin``): any member reads
-them, ``OWNER`` and ``EDITOR`` write them. No name of a project the user is not
-a member of may appear, neither in a list filter nor in a drop-down list.
+Objects attached to a project (tasks, sessions, decisions, links, supplies)
+follow the role on their **parent project** (``ProjectChildAdminMixin``): any
+member reads them, ``OWNER`` and ``EDITOR`` write them. No name of a project
+the user is not a member of may appear, neither in a list filter nor in a
+drop-down list.
+
+This module never imports ``inventory`` (only ``projects/services/supplies.py``
+does) nor ``budget``: the inventory item of a supply is read through the
+relation, the stock is changed by the supplies service.
 """
 import logging
 from collections.abc import Iterable
+from decimal import Decimal
 from typing import Any
 
 from django.contrib import admin, messages
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied, ValidationError
 from django.db.models import Count, ForeignKey, Q, QuerySet
 from django.forms import BaseInlineFormSet, ModelChoiceField, ModelForm
 from django.http import HttpRequest
+from django.utils.formats import localize, number_format
+from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.decorators import display
 
@@ -34,6 +42,8 @@ from projects.models import (
     ProjectRole,
     ProjectStatus,
     SessionLog,
+    SupplyItem,
+    SupplyStatus,
     Task,
     TaskStatus,
 )
@@ -47,6 +57,12 @@ from projects.permissions import (
 )
 from projects.services.projects import change_member_role, create_project, remove_member
 from projects.services.sessions import log_session
+from projects.services.supplies import (
+    ZERO,
+    consume_supply_from_inventory,
+    create_supply,
+    line_total,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +73,29 @@ TASK_STATUS_BADGES: dict[str, str] = {
     TaskStatus.WAITING: "default",
     TaskStatus.DONE: "success",
 }
+
+SUPPLY_STATUS_BADGES: dict[str, str] = {
+    SupplyStatus.TO_BUY: "warning",
+    SupplyStatus.ORDERED: "info",
+    SupplyStatus.RECEIVED: "success",
+    SupplyStatus.TAKEN_FROM_STOCK: "primary",
+}
+
+SUPPLY_BUDGET_BADGES: dict[str, str] = {
+    "over": "danger",
+    "within": "success",
+    # Any key outside Unfold's colours renders the neutral grey badge.
+    "none": "default",
+}
+
+
+def format_euros(amount: Decimal) -> str:
+    """French amount with two decimals and a non-breaking space: ``1 234,50 €``.
+
+    Local to ``projects``: the same rule as ``budget/formatting.py``, which this
+    app may not import (dependency graph, guarded by ``test_models.py``).
+    """
+    return f"{number_format(amount, decimal_pos=2)} €"
 
 
 @admin.register(ProjectCategory)
@@ -186,7 +225,14 @@ class ExternalLinkInline(TabularInline):
 class ProjectAdmin(ModelAdmin):
     """Projects the user is a member of (all of them for a superuser)."""
 
-    list_display = ["name", "category", "status_display", "next_action", "open_tasks_display"]
+    list_display = [
+        "name",
+        "category",
+        "status_display",
+        "next_action",
+        "open_tasks_display",
+        "supply_budget_display",
+    ]
     list_filter = ["status", "category"]
     list_select_related = ["category"]
     search_fields = ["name", "next_action"]
@@ -213,9 +259,16 @@ class ProjectAdmin(ModelAdmin):
         without naming it. The membership filter keeps one row per project
         (unique project + user), so counting tasks over the join stays exact;
         one query for the whole list.
+
+        The supplies of the listed projects are read by one more query
+        (``prefetch_related``), for the supply budget column, which sums them in
+        Python: never an SQL ``Sum(quantity * price)``, which SQLite computes in
+        floats, without the per-line rounding of ``line_total``.
         """
-        queryset = get_accessible_projects(request.user).annotate(
-            open_tasks=Count("tasks", filter=~Q(tasks__status=TaskStatus.DONE))
+        queryset = (
+            get_accessible_projects(request.user)
+            .annotate(open_tasks=Count("tasks", filter=~Q(tasks__status=TaskStatus.DONE)))
+            .prefetch_related("supplies")
         )
         ordering = self.get_ordering(request)
         if ordering:
@@ -385,6 +438,22 @@ class ProjectAdmin(ModelAdmin):
         """Tasks not ``DONE``, counted by the annotation of ``get_queryset``."""
         return project.open_tasks
 
+    @display(description="Budget fournitures", label=SUPPLY_BUDGET_BADGES)
+    def supply_budget_display(self, project: Project) -> tuple[str, str]:
+        """Total of the supplies against the budget: ``120,00 € / 100,00 €``.
+
+        Sums ``line_total`` over the supplies prefetched by ``get_queryset``
+        (``project.supplies.all()`` reads that cache, no query per row); never
+        ``project_supply_totals``, which runs one query per project. Red badge
+        when strictly over budget (as ``SupplyTotals.is_over_budget``), grey
+        total alone without a budget.
+        """
+        total = sum((line_total(supply) for supply in project.supplies.all()), ZERO)
+        if project.budget_limit is None:
+            return "none", format_euros(total)
+        key = "over" if total > project.budget_limit else "within"
+        return key, f"{format_euros(total)} / {format_euros(project.budget_limit)}"
+
 
 class ProjectChildAdminMixin:
     """Rights of an object attached to a project, decided by the parent project.
@@ -421,6 +490,18 @@ class ProjectChildAdminMixin:
         return super().has_delete_permission(request, obj) and (  # type: ignore[misc]
             obj is None or can_edit_project(request.user, obj.project)
         )
+
+    def get_readonly_fields(self, request: HttpRequest, obj: Any = None) -> list[str]:
+        """Freeze ``project`` once the object exists (the add page keeps the field).
+
+        Moving an object to another project would leave behind what hangs on
+        it (a moved task keeps its links and supplies in the old project). A
+        read-only field is left out of the form: a posted value is ignored.
+        """
+        fields = list(super().get_readonly_fields(request, obj))  # type: ignore[misc]
+        if obj is not None and "project" not in fields:
+            fields.append("project")
+        return fields
 
     def formfield_for_foreignkey(
         self, db_field: ForeignKey, request: HttpRequest, **kwargs: Any
@@ -651,3 +732,273 @@ class ExternalLinkAdmin(ProjectChildAdminMixin, ModelAdmin):
         if not change:
             obj.created_by = request.user
         super().save_model(request, obj, form, change)
+
+
+class SupplyItemCreationForm(ModelForm):
+    """Add form of a supply: the supply is created by ``create_supply()``.
+
+    ``project`` and ``name`` are optional here: the service takes the project
+    of the task and the name of the inventory item. A field that is not
+    required and left empty is excluded from the model validation of the form,
+    so nothing refuses it before the service runs.
+
+    The service is called at the end of the validation (``_post_clean``), not in
+    ``ModelAdmin.save_model``: the admin calls ``save_model`` once the form is
+    valid and can no longer show an error, whereas a ``ValidationError`` of the
+    service (neither project nor task, nor name nor item) must appear in the
+    form with nothing written. The admin runs the whole POST in
+    ``transaction.atomic()``; ``save()`` then returns the created supply.
+    """
+
+    class Meta:
+        model = SupplyItem
+        fields = "__all__"
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        for name in ("project", "name"):
+            if name in self.fields:
+                self.fields[name].required = False
+
+    def _post_clean(self) -> None:
+        super()._post_clean()
+        if self.errors:
+            return
+        concrete = {field.name for field in SupplyItem._meta.concrete_fields}
+        values = {
+            name: value for name, value in self.cleaned_data.items() if name in concrete
+        }
+        try:
+            self.instance = create_supply(**values)
+        except ValidationError as error:
+            self._add_service_error(error)
+
+    def _add_service_error(self, error: ValidationError) -> None:
+        """Show each message under its field, or above the form if the field is absent."""
+        if not hasattr(error, "error_dict"):
+            self.add_error(None, error)
+            return
+        for field, errors in error.error_dict.items():
+            target = field if field in self.fields and field != NON_FIELD_ERRORS else None
+            self.add_error(target, errors)
+
+
+@admin.register(SupplyItem)
+class SupplyItemAdmin(ProjectChildAdminMixin, ModelAdmin):
+    """Supplies of the accessible projects, bought or taken from the inventory.
+
+    ``TAKEN_FROM_STOCK`` is never offered: only the withdrawal action sets it,
+    with its stock movement. Once withdrawn, ``status`` and ``inventory_item``
+    are read-only (the movement points to that item); ``quantity`` stays
+    editable, without touching the stock again.
+    """
+
+    list_display = [
+        "name",
+        "project",
+        "quantity_display",
+        "status_display",
+        "stock_display",
+        "supplier_display",
+        "total_display",
+    ]
+    list_filter = [("project", admin.RelatedOnlyFieldListFilter), "status"]
+    list_select_related = ["project", "inventory_item"]
+    search_fields = ["name", "supplier_name", "notes"]
+    ordering = ["project__name", "pk"]
+    autocomplete_fields = ["inventory_item"]
+    fields = [
+        "project",
+        "task",
+        "inventory_item",
+        "name",
+        "quantity",
+        "unit",
+        "estimated_unit_price",
+        "actual_unit_price",
+        "status",
+        "supplier_name",
+        "supplier_url",
+        "notes",
+    ]
+    actions = ["consume_from_inventory", "mark_ordered", "mark_received"]
+
+    def get_form(
+        self,
+        request: HttpRequest,
+        obj: SupplyItem | None = None,
+        change: bool = False,
+        **kwargs: Any,
+    ) -> type[ModelForm]:
+        """Creation form on the add page; ``TAKEN_FROM_STOCK`` left out of the status choices.
+
+        The form class is built for this request, so narrowing the choices of
+        its ``base_fields`` changes no other page.
+        """
+        if obj is None:
+            kwargs["form"] = SupplyItemCreationForm
+        form = super().get_form(request, obj, change, **kwargs)
+        status_field = form.base_fields.get("status")
+        if status_field is not None:
+            status_field.choices = [
+                choice
+                for choice in status_field.choices
+                if choice[0] != SupplyStatus.TAKEN_FROM_STOCK
+            ]
+        return form
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: SupplyItem | None = None
+    ) -> list[str]:
+        """Also freeze ``status`` and ``inventory_item`` of a withdrawn supply."""
+        fields = list(super().get_readonly_fields(request, obj))
+        if obj is not None and obj.status == SupplyStatus.TAKEN_FROM_STOCK:
+            fields += [name for name in ("status", "inventory_item") if name not in fields]
+        return fields
+
+    def formfield_for_foreignkey(
+        self, db_field: ForeignKey, request: HttpRequest, **kwargs: Any
+    ) -> ModelChoiceField | None:
+        """Offer only the tasks of the projects the user may edit."""
+        if db_field.name == "task":
+            kwargs["queryset"] = Task.objects.filter(
+                project__in=get_editable_projects(request.user)
+            )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def save_model(
+        self, request: HttpRequest, obj: SupplyItem, form: ModelForm, change: bool
+    ) -> None:
+        """On the add page the supply already exists: ``SupplyItemCreationForm`` created it."""
+        if change:
+            super().save_model(request, obj, form, change)
+
+    def has_consume_permission(self, request: HttpRequest) -> bool:
+        """Withdrawing changes the supply and the stock of an inventory item."""
+        return self.has_change_permission(request) and request.user.has_perm(
+            "inventory.change_inventoryitem"
+        )
+
+    @display(description="Quantité", ordering="quantity")
+    def quantity_display(self, supply: SupplyItem) -> str:
+        return f"{localize(supply.quantity)} {supply.unit}".strip()
+
+    @display(description="Statut", ordering="status", label=SUPPLY_STATUS_BADGES)
+    def status_display(self, supply: SupplyItem) -> tuple[str, str] | str:
+        """Status as a badge; an empty string (a dash), never ``None``."""
+        if not supply.status:
+            return ""
+        return supply.status, supply.get_status_display()
+
+    @display(description="Stock disponible")
+    def stock_display(self, supply: SupplyItem) -> str:
+        """Stock of the linked item, read with the row (``list_select_related``)."""
+        item = supply.inventory_item
+        if item is None:
+            return self.get_empty_value_display()
+        return f"{localize(item.quantity)} {item.unit}".strip()
+
+    @display(description="Fournisseur", ordering="supplier_name")
+    def supplier_display(self, supply: SupplyItem) -> str:
+        """Supplier name, as a link opening in a new tab when a URL is known."""
+        if supply.supplier_url:
+            return format_html(
+                '<a href="{}" target="_blank" rel="noopener noreferrer">{}</a>',
+                supply.supplier_url,
+                supply.supplier_name or supply.supplier_url,
+            )
+        return supply.supplier_name or self.get_empty_value_display()
+
+    @display(description="Total")
+    def total_display(self, supply: SupplyItem) -> str:
+        return format_euros(line_total(supply))
+
+    def _editable_rows(
+        self, request: HttpRequest, queryset: QuerySet[SupplyItem]
+    ) -> list[SupplyItem]:
+        """Selected supplies of the projects the user may edit, the others reported.
+
+        An action only checks the Django permission (no object): supplies of a
+        project the user only reads are skipped with a warning. The role is
+        read once per project.
+        """
+        editable: dict[int, bool] = {}
+        rows: list[SupplyItem] = []
+        skipped = 0
+        for supply in queryset.select_related("project"):
+            if supply.project_id not in editable:
+                editable[supply.project_id] = can_edit_project(request.user, supply.project)
+            if editable[supply.project_id]:
+                rows.append(supply)
+            else:
+                skipped += 1
+        if skipped:
+            logger.warning(
+                "Action on %s supply(ies) refused to user %s", skipped, request.user.pk
+            )
+            self.message_user(
+                request,
+                f"{skipped} fourniture(s) ignorée(s) : vous ne pouvez pas modifier leur projet.",
+                messages.WARNING,
+            )
+        return rows
+
+    @admin.action(description="Prélever dans l'inventaire (Stock)", permissions=["consume"])
+    def consume_from_inventory(
+        self, request: HttpRequest, queryset: QuerySet[SupplyItem]
+    ) -> None:
+        """Withdraw each supply through the service; a refusal blocks no other line."""
+        done = 0
+        for supply in self._editable_rows(request, queryset):
+            try:
+                consume_supply_from_inventory(supply.pk, request.user)
+            except ValidationError as error:
+                logger.info("Withdrawal of supply %s refused: %s", supply.pk, error.messages)
+                self.message_user(
+                    request, f"{supply} : {' '.join(error.messages)}", messages.ERROR
+                )
+                continue
+            done += 1
+        if done:
+            self.message_user(
+                request,
+                f"{done} fourniture(s) prélevée(s) dans l'inventaire.",
+                messages.SUCCESS,
+            )
+
+    @admin.action(description="Marquer comme Commandé", permissions=["change"])
+    def mark_ordered(self, request: HttpRequest, queryset: QuerySet[SupplyItem]) -> None:
+        self._set_status(request, queryset, SupplyStatus.ORDERED)
+
+    @admin.action(description="Marquer comme Reçu", permissions=["change"])
+    def mark_received(self, request: HttpRequest, queryset: QuerySet[SupplyItem]) -> None:
+        self._set_status(request, queryset, SupplyStatus.RECEIVED)
+
+    def _set_status(
+        self, request: HttpRequest, queryset: QuerySet[SupplyItem], status: str
+    ) -> None:
+        """Change the status line by line; a withdrawn supply keeps ``TAKEN_FROM_STOCK``.
+
+        Moving it back to "Commandé" or "Reçu" would hide that its stock
+        movement exists, and a new withdrawal would take the stock twice.
+        """
+        changed = taken = 0
+        for supply in self._editable_rows(request, queryset):
+            if supply.status == SupplyStatus.TAKEN_FROM_STOCK:
+                taken += 1
+                continue
+            supply.status = status
+            # auto_now only writes "updated_at" if it is listed here.
+            supply.save(update_fields=["status", "updated_at"])
+            changed += 1
+        label = SupplyStatus(status).label
+        if changed:
+            self.message_user(
+                request, f"{changed} fourniture(s) passée(s) en « {label} ».", messages.SUCCESS
+            )
+        if taken:
+            self.message_user(
+                request,
+                f"{taken} fourniture(s) ignorée(s) : déjà prise(s) dans le stock.",
+                messages.WARNING,
+            )

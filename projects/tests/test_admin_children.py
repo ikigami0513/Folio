@@ -1,7 +1,9 @@
 """Admin of the objects attached to a project: rights follow the parent project.
 
-Tasks, work sessions, decisions and external links (docs/ARCHITECTURE_MASTER.md
-sections 8.2 and 8.3): Django permission of the model AND role on the project.
+Tasks, work sessions, decisions, external links and supplies
+(docs/ARCHITECTURE_MASTER.md sections 8.2 and 8.3): Django permission of the
+model AND role on the project. The supplies' own behaviour is tested in
+``test_admin_supplies.py``.
 """
 from datetime import date
 
@@ -25,12 +27,12 @@ from projects.models import (
     Task,
     TaskStatus,
 )
-from projects.tests.factories import make_membership, make_project, make_task
+from projects.tests.factories import make_membership, make_project, make_supply, make_task
 from projects.tests.test_admin import staff
 
 User = get_user_model()
 
-CHILD_MODELS = ("task", "sessionlog", "projectdecision", "externallink")
+CHILD_MODELS = ("task", "sessionlog", "projectdecision", "externallink", "supplyitem")
 CHILD_PERMS = tuple(
     f"{action}_{model}"
     for model in CHILD_MODELS
@@ -72,6 +74,7 @@ def make_children(project: Project, author: AbstractUser, label: str) -> dict[st
             title=f"Lien {label}",
             url="https://exemple.invalid/",
         ),
+        "supplyitem": make_supply(project, name=f"Fourniture {label}"),
     }
 
 
@@ -266,6 +269,98 @@ class ChildAccessTests(ChildAdminMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context["adminform"].form.has_error("project"))
         self.assertFalse(ProjectDecision.objects.filter(title="Intrusion").exists())
+
+
+class FrozenProjectTests(ChildAdminMixin, TestCase):
+    """``project`` is read-only on every change page: an object never moves."""
+
+    def change_data(self, model_name: str, target: Project) -> dict[str, str]:
+        """Valid change form of the object of project A, posting ``target`` as project."""
+        data = {
+            "task": {
+                "title": "Tâche renommée",
+                "description": "",
+                "status": TaskStatus.TODO,
+                "priority": "MEDIUM",
+                "duration_bucket": "30M",
+                "energy_level": "MEDIUM",
+                "assignee": "",
+                "waiting_reason": "",
+                "due_date": "",
+            },
+            "sessionlog": {
+                "date": "2026-12-13",
+                "duration_minutes": "",
+                "summary": "Séance renommée",
+                "next_step": "",
+            },
+            "projectdecision": {
+                "title": "Décision renommée",
+                "status": "ACCEPTED",
+                "context": "",
+                "decision": "Oui",
+            },
+            "externallink": {
+                "task": "",
+                "title": "Lien renommé",
+                "url": "https://exemple.invalid/",
+                "link_type": "",
+                "notes": "",
+            },
+            "supplyitem": {
+                "task": "",
+                "inventory_item": "",
+                "name": "Fourniture renommée",
+                "quantity": "2.00",
+                "unit": "",
+                "estimated_unit_price": "",
+                "actual_unit_price": "",
+                "status": "TO_BUY",
+                "supplier_name": "",
+                "supplier_url": "",
+                "notes": "",
+            },
+        }[model_name]
+        return {"project": str(target.pk), **data}
+
+    def test_project_read_only_on_change_pages(self) -> None:
+        self.client.force_login(self.bob)
+        for model_name in CHILD_MODELS:
+            with self.subTest(model=model_name):
+                response = self.client.get(change_url(self.mine[model_name]))
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("project", response.context["adminform"].form.fields)
+                self.assertContains(response, "Rack fictif")
+
+    def test_project_still_chosen_on_add_pages(self) -> None:
+        self.client.force_login(self.bob)
+        for model_name in CHILD_MODELS:
+            with self.subTest(model=model_name):
+                response = self.client.get(add_url(model_name))
+                self.assertIn("project", response.context["adminform"].form.fields)
+
+    def test_posted_project_moves_nothing(self) -> None:
+        # bob edits a second project: moving there would be allowed by the choices.
+        second = make_project(name="Second projet", slug="second-projet")
+        make_membership(second, self.bob, ProjectRole.EDITOR)
+        self.client.force_login(self.bob)
+        for model_name in CHILD_MODELS:
+            with self.subTest(model=model_name):
+                obj = self.mine[model_name]
+                response = self.client.post(change_url(obj), self.change_data(model_name, second))
+                self.assertRedirects(response, changelist_url(model_name))
+                obj.refresh_from_db()
+                self.assertEqual(obj.project, self.project)
+                # The rest of the form was saved: only the project was ignored.
+                self.assertIn("renommé", getattr(obj, self.RENAMED_FIELD[model_name]))
+
+    RENAMED_FIELD = {
+        "task": "title",
+        "sessionlog": "summary",
+        "projectdecision": "title",
+        "externallink": "title",
+        "supplyitem": "name",
+    }
 
 
 class TaskAdminTests(ChildAdminMixin, TestCase):
