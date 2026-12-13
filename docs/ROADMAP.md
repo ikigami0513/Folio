@@ -65,7 +65,7 @@ Mode : **A** = autonome (`run_queue.py`), **I** = interactif (choix d'architectu
 - [x] **017 — `projects-admin-supplies`** (A) : `SupplyItemAdmin`, stock disponible, actions
   « Prélever dans l'inventaire », « Commandé », « Reçu » ; colonne « budget fournitures » de
   `ProjectAdmin` ; `project` figé à la modification des objets rattachés à un projet.
-- [ ] **018 — `projects-dashboard-data`** (A) : `get_projects_dashboard_context()` (quatre blocs),
+- [x] **018 — `projects-dashboard-data`** (A) : `get_projects_dashboard_context()` (quatre blocs),
   limité aux projets accessibles, sans gabarit.
 - [ ] **019 — `projects-dashboard-tab`** (I) : onglet Projets du tableau de bord et filtres
   « Que faire maintenant ? ».
