@@ -135,7 +135,7 @@ un l'après-midi, chacun relu par l'auteur avant le suivant.
 | `docs/ROADMAP.md` | Extensions (`inventory` puis `projects`) découpées en tickets numérotés, à jour à chaque fin de session |
 | `tasks/TEMPLATE.md` | Modèle de ticket (voir « Workflow hybride ») |
 | `ROADMAP.md` | Liste de points de la V1, terminée (modifiée après validation) |
-| `docs/DEPLOIEMENT.md` | Mise à jour du serveur (home lab, Podman) : sauvegarde, `git pull`, `up -d --build --force-recreate`, vérifications, retour à la version précédente par restauration |
+| `docs/DEPLOIEMENT.md` | Mise à jour du serveur (home lab, Podman) : accès à GitHub par clé de déploiement, sauvegarde, `git pull`, `up -d --build --force-recreate`, vérifications, retour à la version précédente par restauration |
 | `docs/RECETTE_INVENTORY.md` | Scénario de recette manuelle de `inventory` (ticket 008), à dérouler au déploiement sur le home lab, et tableau des écarts |
 | `README.md` | Présentation publique **en anglais** (dépôt GitHub public, décision de l'auteur, 2026-12-13) : apps et principes, graphe de dépendances, stack, installation de développement, tests, déploiement Podman, sauvegarde / restauration, flux de tickets autonomes, licence ; n'y citer que des commandes vérifiées, aucune donnée personnelle. Les dossiers de travail (`CLAUDE.md`, `tasks/`, `docs/`) restent publics (décision de l'auteur, 2026-12-13) |
 
@@ -331,6 +331,11 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
   pas encore 3.15 ; Python pur, fonctionnent), asgiref 3.13.0, sqlparse 0.6.1.
 - Installées le 2026-12-10 : Pillow 13.0.0 (requis par `ImageField`) ; groupe `dev`, absent de
   l'image : pytest 9.2.0, pytest-django 4.14.0.
+- Installé le 2026-12-13 sur la machine de développement : `git-filter-repo` (paquet `dnf`),
+  qui a servi à réécrire l'historique avant le passage en public. Depuis, tous les commits
+  sont signés de l'adresse noreply GitHub de l'auteur, jamais de son adresse personnelle.
+  Sur GitHub, « Block command line pushes that expose my email » refuse un push qui
+  l'exposerait.
 
 ### Pièges rencontrés
 
@@ -403,6 +408,14 @@ Une commande n'est notée ici qu'une fois vérifiée. Toutes se lancent depuis l
 - **Worktree Git sans `.env`** (ignoré, donc absent) : `manage.py` et les tests y échouent sur
   `ImproperlyConfigured: Set the SECRET_KEY` ; fournir `SECRET_KEY` par l'environnement. Un
   worktree ne contient aussi que ce qui est **committé** (`CLAUDE.md`, `docs/`, `tasks/`).
+- **Dépôt dont l'historique a été réécrit** (`git filter-repo`, 2026-12-13) : `git pull` tente
+  de fusionner deux historiques sans ancêtre commun. Remise à niveau : `git fetch origin`, puis
+  vérifier que `git rev-parse HEAD^{tree} origin/master^{tree}` donne deux valeurs égales
+  (sinon arrêt), puis `git reset --hard origin/master`, `git reflog expire --expire=now --all`
+  et `git gc --prune=now`. Les fichiers ignorés (`.env`, base, `media/`, `backups/`) ne sont
+  pas touchés ; avec des arbres égaux, inutile de reconstruire l'image. Le `fetch` d'un dépôt
+  privé demande les identifiants GitHub, que le shell de Claude n'a pas : l'auteur le lance
+  dans son terminal, depuis la racine du dépôt.
 - **Fusion d'un ticket autonome** : `git merge --ff-only agent/<ticket>` **avant** de committer
   l'archivage du ticket (`tasks/queue/` → `tasks/done/`) ; dans l'ordre inverse, `master` et la
   branche divergent et l'avance rapide est refusée (« Pas possible d'avancer rapidement ») ;

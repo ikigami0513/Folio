@@ -23,6 +23,16 @@ Les choix de déploiement (image, volumes, port, `tailscale serve`) sont décrit
   ne plus trouver l'application.
 - **Le code doit être poussé** : sur la machine de développement, `git status -sb` doit
   afficher `## master...origin/master` sans `[ahead N]`.
+- **Accès du serveur à GitHub** (mis en place le 2026-12-13) : le dépôt du serveur (`root`,
+  `~/Folio`) lit GitHub par une **clé de déploiement** en lecture seule,
+  `/root/.ssh/folio_deploy`, enregistrée dans les « Deploy keys » du dépôt Folio. L'alias
+  `github-folio` de `/root/.ssh/config` (`HostName github.com`, `User git`, `IdentityFile`,
+  `IdentitiesOnly yes`, fichier en `600`) la désigne, et `origin` vaut
+  `git@github-folio:ikigami0513/Folio.git`. Test : `ssh -T git@github-folio` doit répondre
+  `Hi ikigami0513/Folio!`. Un « Repository not found » au `fetch` signifie que GitHub a
+  reconnu une autre clé, sans accès au dépôt : URL sans l'alias, ou alias absent de
+  `/root/.ssh/config`. GitHub refuse une clé déjà enregistrée ailleurs (« Key is already in
+  use ») : une clé par dépôt.
 
 ## Procédure de mise à jour
 
