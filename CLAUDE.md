@@ -137,7 +137,7 @@ un l'après-midi, chacun relu par l'auteur avant le suivant.
 | `ROADMAP.md` | Liste de points de la V1, terminée (modifiée après validation) |
 | `docs/DEPLOIEMENT.md` | Mise à jour du serveur (home lab, Podman) : sauvegarde, `git pull`, `up -d --build --force-recreate`, vérifications, retour à la version précédente par restauration |
 | `docs/RECETTE_INVENTORY.md` | Scénario de recette manuelle de `inventory` (ticket 008), à dérouler au déploiement sur le home lab, et tableau des écarts |
-| `README.md` | (à créer) présentation, installation, déploiement ; **en anglais**, pour rendre public le dépôt GitHub (décision de l'auteur, 2026-12-13) |
+| `README.md` | Présentation publique **en anglais** (dépôt GitHub public, décision de l'auteur, 2026-12-13) : apps et principes, graphe de dépendances, stack, installation de développement, tests, déploiement Podman, sauvegarde / restauration, flux de tickets autonomes, licence ; n'y citer que des commandes vérifiées, aucune donnée personnelle. Les dossiers de travail (`CLAUDE.md`, `tasks/`, `docs/`) restent publics (décision de l'auteur, 2026-12-13) |
 
 Aucun `CLAUDE.md` de sous-dossier n'existe. Un nouveau `CLAUDE.md` doit être ajouté à ce
 tableau ; il n'est chargé automatiquement qu'à la lecture d'un fichier de son dossier : lis-le
