@@ -490,7 +490,9 @@ au stock `inventory` et ressources documentaires via `documents`.
   `priority`, `assignee`) ; actions en masse **« Marquer comme terminée »**, **« Passer en En
   cours »**, **« Passer en En attente »** ; `autocomplete_fields = ["documents"]`.
 * **`SupplyItemAdmin`** : ajout par `create_supply()` (`project` et `name` facultatifs dans
-  le formulaire d'ajout, complétés par le service) ; `autocomplete_fields = ["inventory_item"]` ; colonnes `project`,
+  le formulaire d'ajout, complétés par le service), appelé à la fin de la validation du
+  formulaire d'ajout (`SupplyItemCreationForm._post_clean`, dans l'`atomic()` de la vue) et non
+  dans `save_model`, pour qu'un refus du service s'affiche dans le formulaire ; `autocomplete_fields = ["inventory_item"]` ; colonnes `project`,
   `name`, `quantity` + `unit`, `status`, stock disponible dans l'inventaire lié, fournisseur
   (lien cliquable), total calculé ; actions en masse **« Prélever dans l'inventaire
   (Stock) »**, **« Marquer comme Commandé »**, **« Marquer comme Reçu »**. Le champ `status`
@@ -506,7 +508,9 @@ au stock `inventory` et ressources documentaires via `documents`.
   `SupplyItem`) : `project` en lecture seule dès que l'objet existe (ticket 017). Déplacer
   une tâche laisserait ses liens et fournitures dans l'ancien projet, sans que leur
   `clean()` soit rejoué.
-* **Section Dashboard Projets (4 blocs)** :
+* **Section Dashboard Projets (4 blocs)** (ticket 018 pour les données) ; chaque bloc exige en
+  plus la permission `view` ou `change` de son modèle (`task`, `supplyitem`, `sessionlog`),
+  sinon il vaut `None`, sans requête sur la table :
   1. Cartes **« Projets actifs »** (`ACTIVE`) : catégorie, `next_action`, dernière session,
      progression `X / Y`, alerte `is_over_budget` ou fournitures `TO_BUY`.
   2. Bloc **« Que faire maintenant ? »** : filtres
@@ -633,3 +637,5 @@ Le point n° 3 (responsable d'une tâche qui quitte le projet), relevé à la re
 | 2026-12-13 | Section 8.3 : **`project` en lecture seule à la modification** des objets rattachés à un projet (`ProjectChildAdminMixin`), appliqué par le ticket 017 | Relevé à la revue du ticket 016 : un `EDITOR` de deux projets pouvait déplacer une tâche, et ses `ExternalLink` (puis `SupplyItem`) pointaient alors vers une tâche d'un autre projet, ce que leur `clean()` interdit, sans message |
 | 2026-12-13 | Section 8.3 : **« Prélever dans l'inventaire » exige aussi `inventory.change_inventoryitem`** ; **`inventory_item` en lecture seule** une fois la fourniture `TAKEN_FROM_STOCK` (`quantity` reste modifiable). Choix de l'auteur à la revue du ticket 016 | L'action écrit un mouvement de stock dans une autre app : les permissions des deux apps, comme pour les justificatifs de `budget`. Changer d'article après le prélèvement ferait désigner à la fourniture un article dont le stock n'a pas baissé |
 | 2026-12-13 | Section 8.3 : colonne **« budget fournitures »** calculée en Python (`prefetch_related("supplies")` puis `line_total`), pas par une annotation SQL | Relecture du brouillon du ticket 017 : sous SQLite, une somme SQL de `quantity × prix` passe par des flottants, et l'arrondi ligne par ligne de `line_total` n'y est pas reproductible ; une requête de plus, fixe, garde le nombre de requêtes constant |
+| 2026-12-13 | Section 8.3 : **`create_supply()` appelé dans `SupplyItemCreationForm._post_clean`**, et non dans `SupplyItemAdmin.save_model` comme le prévoyait le ticket 017 ; `save_model` n'écrit rien à l'ajout. Écart de l'agent, accepté à la revue du ticket 017 | L'admin n'appelle `save_model` qu'une fois le formulaire valide : un refus du service (ni projet ni tâche, ni nom ni article) y donnerait une erreur 500. En fin de validation, l'erreur s'affiche sous son champ et l'`atomic()` de la vue annule l'écriture. Recopier les contrôles dans le formulaire dupliquerait la déduction de `project` et `name`, qui appartient au service. Limite : valider le formulaire écrit en base ; un inline ajouté à `SupplyItemAdmin` casserait la garantie (inline invalide → page réaffichée sans exception, fourniture gardée) |
+| 2026-12-13 | Section 8.3 : **permissions par bloc du tableau de bord Projets** (permission `view` ou `change` de `task`, `supplyitem`, `sessionlog`, sinon bloc ou champ de carte à `None` sans requête) ; tri des tâches par **rang de priorité explicite** ; bloc « Que faire maintenant ? » limité aux projets `ACTIVE`. Pour le ticket 018 | Relecture du brouillon du ticket 018 : la règle « permission Django ET rôle » (section 8.2) vaut aussi pour le tableau de bord, comme `can_view_movements` d'`inventory` ; `priority` est une chaîne, un tri alphabétique donnerait `MEDIUM`, `LOW`, `HIGH` |
